@@ -23,6 +23,9 @@ export const STORAGE_KEYS = {
   // { [levelNum]: stars 1–3 } — replaces COLORCONNECT_SOLVED (old saves are
   // converted on load: 2 perfect → 3 stars, 1 solved → 2 stars).
   COLORCONNECT_STARS: '@colorconnect:stars',
+  HILLCLIMB_BEST: '@hillclimb:bestDistance',
+  HILLCLIMB_COINS: '@hillclimb:coins',
+  HILLCLIMB_UPGRADES: '@hillclimb:upgrades',
   FAVORITES: '@hub:favorites',
   DAILY_STREAK: '@hub:dailyStreak',
   MUSIC_ENABLED: '@hub:musicEnabled',

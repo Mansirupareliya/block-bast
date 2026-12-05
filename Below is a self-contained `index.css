@@ -1,0 +1,1510 @@
+Below is a self-contained `index.html` implementation. It uses HTML, CSS, JavaScript, and GSAP ScrollTrigger. The manufacturing visuals are **conceptual placeholders**, not photographs of your factory; replace them with your supplied images and logo when those assets are available.
+
+Edit the `SITE_CONFIG` object near the bottom to add verified contact details. Product specifications are presented as configurable enquiry options, not confirmed inventory.
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    name="description"
+    content="Explore the journey from non-woven fabric to a custom bag with Shree Anjani Bag."
+  />
+  <meta name="theme-color" content="#171a1b" />
+  <title>Shree Anjani Bag — Made to carry more</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    :root {
+      --ivory: #f4f2ec;
+      --paper: #fffefa;
+      --dark: #171a1b;
+      --secondary: #343a3b;
+      --muted: #747873;
+      --line: #d9d8d0;
+      --accent: #d99842;
+      --sidebar-width: 30%;
+      --header-height: 76px;
+      --bag-color: #d5c9ad;
+      font-family: "DM Sans", sans-serif;
+      color: var(--dark);
+      background: var(--ivory);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; }
+    body.modal-open { overflow: hidden; }
+    button, input, select, textarea { font: inherit; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+    a { color: inherit; text-decoration: none; }
+    button { cursor: pointer; }
+    button:focus-visible, a:focus-visible, input:focus-visible,
+    select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    img { max-width: 100%; display: block; }
+    [hidden] { display: none !important; }
+
+    .site-header {
+      height: var(--header-height);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 0 3%;
+      border-bottom: 1px solid var(--line);
+      background: var(--ivory);
+      position: relative;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border: 1px solid var(--dark);
+      display: grid;
+      place-items: center;
+      font: 800 12px "Manrope", sans-serif;
+      letter-spacing: -.08em;
+    }
+    .brand-copy strong {
+      display: block;
+      font: 800 12px "Manrope", sans-serif;
+      letter-spacing: .07em;
+    }
+    .brand-copy small {
+      display: block;
+      color: var(--muted);
+      font-size: 9px;
+      letter-spacing: .13em;
+      margin-top: 3px;
+      text-transform: uppercase;
+    }
+    .main-nav { display: flex; align-items: center; gap: 27px; }
+    .main-nav a {
+      font-size: 11px;
+      font-weight: 600;
+      transition: color .2s;
+    }
+    .main-nav a:hover { color: #a66b23; }
+    .header-link {
+      border-bottom: 1px solid var(--dark);
+      padding-bottom: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .menu-toggle {
+      display: none;
+      border: 0;
+      background: transparent;
+      font-size: 23px;
+    }
+
+    .experience {
+      display: grid;
+      grid-template-columns: var(--sidebar-width) 1fr;
+      align-items: start;
+      border-bottom: 1px solid var(--line);
+    }
+    .catalogue {
+      height: 100vh;
+      position: sticky;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--ivory);
+      border-right: 1px solid var(--line);
+      overflow: hidden;
+    }
+    .catalogue-head { padding: 32px 8% 18px; }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      background: var(--accent);
+      border-radius: 50%;
+      flex: none;
+    }
+    .catalogue-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 10px;
+      margin-top: 19px;
+    }
+    h1, h2, h3, p { margin-top: 0; }
+    .catalogue h2 {
+      margin: 0;
+      font: 700 clamp(28px, 3vw, 43px)/1 "Manrope", sans-serif;
+      letter-spacing: -.06em;
+    }
+    .count {
+      color: var(--muted);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+    .catalogue-note {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.55;
+      margin: 14px 0 0;
+    }
+    .product-list {
+      overflow-y: auto;
+      padding: 0 8%;
+      flex: 1;
+      scrollbar-width: thin;
+      scrollbar-color: #c4c3ba transparent;
+    }
+    .product-row {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 54px 1fr 18px;
+      gap: 13px;
+      align-items: center;
+      text-align: left;
+      padding: 13px 0;
+      background: none;
+      border: 0;
+      border-top: 1px solid var(--line);
+      color: var(--dark);
+    }
+    .product-row:hover .product-arrow { transform: translateX(4px); }
+    .product-thumb {
+      height: 60px;
+      display: grid;
+      place-items: center;
+      background: #e9e7df;
+      overflow: hidden;
+    }
+    .mini-bag {
+      width: 27px;
+      height: 31px;
+      position: relative;
+      background: var(--thumb-color, #c7baa0);
+      box-shadow: 3px 3px 0 rgba(0,0,0,.1);
+    }
+    .mini-bag::before {
+      content: "";
+      position: absolute;
+      width: 12px;
+      height: 10px;
+      border: 2px solid var(--thumb-color, #c7baa0);
+      border-bottom: 0;
+      border-radius: 10px 10px 0 0;
+      left: 6px;
+      top: -9px;
+    }
+    .product-row strong {
+      display: block;
+      font-size: 12px;
+      line-height: 1.3;
+    }
+    .product-row small {
+      display: block;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 10px;
+      line-height: 1.35;
+    }
+    .product-arrow { transition: transform .2s; font-size: 18px; }
+    .catalogue-footer {
+      border-top: 1px solid var(--line);
+      padding: 17px 8% 22px;
+      background: var(--ivory);
+    }
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 22px;
+      min-height: 48px;
+      padding: 0 17px;
+      border: 1px solid var(--dark);
+      background: var(--dark);
+      color: white;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      transition: background .2s, color .2s;
+    }
+    .button:hover { background: var(--accent); border-color: var(--accent); color: var(--dark); }
+    .button.light { background: transparent; color: var(--dark); }
+    .button.light:hover { background: var(--dark); color: white; }
+    .button.full { width: 100%; }
+    .catalogue-links {
+      display: flex;
+      gap: 20px;
+      margin-top: 15px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .journey { min-width: 0; background: var(--dark); }
+    .journey-track { height: 700vh; position: relative; }
+    .scene {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      min-height: 570px;
+      overflow: hidden;
+      background: #252927;
+      color: white;
+      isolation: isolate;
+    }
+    .scene::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(16,18,18,.88), rgba(16,18,18,.2) 70%),
+        linear-gradient(0deg, rgba(16,18,18,.78), transparent 55%);
+      z-index: 2;
+      pointer-events: none;
+    }
+    .scene-bg {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, transparent 49.8%, rgba(255,255,255,.05) 50%, transparent 50.2%),
+        linear-gradient(0deg, #292c29 0 27%, #424540 27% 28%, #343835 28% 100%);
+      background-size: 19% 100%, 100% 100%;
+      transform: scale(1.04);
+    }
+    .scene-bg::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(0deg, transparent 0 62px, rgba(255,255,255,.025) 63px 64px);
+    }
+    .scene-top {
+      position: absolute;
+      z-index: 4;
+      top: 35px;
+      left: 6%;
+      right: 6%;
+      display: flex;
+      justify-content: space-between;
+      color: rgba(255,255,255,.7);
+      font-size: 10px;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+    }
+    .scene-copy {
+      position: absolute;
+      z-index: 4;
+      left: 6%;
+      bottom: 12%;
+      max-width: 570px;
+      padding-right: 25px;
+    }
+    .stage-index {
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+    .scene-copy h1 {
+      font: 800 clamp(36px, 4.6vw, 76px)/.98 "Manrope", sans-serif;
+      letter-spacing: -.065em;
+      text-transform: uppercase;
+      margin: 18px 0;
+    }
+    .scene-copy p {
+      max-width: 350px;
+      color: rgba(255,255,255,.73);
+      font-size: 13px;
+      line-height: 1.7;
+      margin-bottom: 20px;
+    }
+    .scene-copy .button { border-color: white; background: white; color: var(--dark); }
+    .scene-copy .button:hover { background: var(--accent); border-color: var(--accent); }
+    .scene-bottom {
+      position: absolute;
+      z-index: 4;
+      left: 6%;
+      right: 6%;
+      bottom: 30px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      color: rgba(255,255,255,.7);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+    .progress-track { height: 1px; background: rgba(255,255,255,.3); flex: 1; }
+    .progress-fill { width: 0; height: 2px; background: var(--accent); }
+
+    /* Replace these conceptual layers with licensed or supplied factory imagery. */
+    .visual {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      overflow: hidden;
+    }
+    .floor {
+      position: absolute;
+      left: 12%;
+      right: -10%;
+      bottom: 19%;
+      height: 15%;
+      background: rgba(0,0,0,.2);
+      filter: blur(28px);
+      border-radius: 50%;
+    }
+    .roll {
+      position: absolute;
+      left: 48%;
+      top: 32%;
+      width: 37%;
+      height: 27%;
+      background: repeating-linear-gradient(90deg, #d8d7ca 0 2px, #e8e7dc 3px 6px);
+      border-radius: 45% 5% 5% 45%;
+      transform: rotate(-8deg);
+      box-shadow: 15px 20px 35px rgba(0,0,0,.28);
+    }
+    .roll::before {
+      content: "";
+      position: absolute;
+      left: -10%;
+      top: 0;
+      height: 100%;
+      width: 28%;
+      border-radius: 50%;
+      background: repeating-radial-gradient(ellipse, #d1d0c5 0 3px, #e7e6dc 4px 8px);
+      box-shadow: inset 3px 0 10px rgba(0,0,0,.2);
+    }
+    .fabric {
+      position: absolute;
+      left: 49%;
+      top: 57%;
+      width: 47%;
+      height: 18%;
+      background: repeating-linear-gradient(90deg, #d8d7cc 0 2px, #e7e6da 3px 5px);
+      transform: skewY(-10deg);
+      transform-origin: left center;
+      opacity: .9;
+    }
+    .machine {
+      position: absolute;
+      left: 55%;
+      top: 27%;
+      width: 37%;
+      height: 39%;
+      background: #676b64;
+      border: 9px solid #454b47;
+      box-shadow: 15px 20px 30px rgba(0,0,0,.25);
+      opacity: 0;
+      transform: translateX(70px);
+    }
+    .machine::before {
+      content: "";
+      position: absolute;
+      left: 14%;
+      right: 14%;
+      top: 18%;
+      height: 28%;
+      border: 6px solid #303632;
+      background: #92968b;
+    }
+    .machine::after {
+      content: "";
+      position: absolute;
+      left: 8%;
+      right: 8%;
+      bottom: 12%;
+      height: 12%;
+      background: #303632;
+      box-shadow: 0 -9px 0 #a3a69a;
+    }
+    .print-mark {
+      position: absolute;
+      top: 60%;
+      left: 70%;
+      z-index: 2;
+      color: #43534b;
+      font: 800 clamp(10px, 1.4vw, 22px) "Manrope", sans-serif;
+      letter-spacing: .1em;
+      transform: skewY(-10deg);
+      opacity: 0;
+    }
+    .assembly {
+      position: absolute;
+      z-index: 1;
+      left: 55%;
+      top: 23%;
+      width: 30%;
+      height: 48%;
+      opacity: 0;
+    }
+    .piece {
+      position: absolute;
+      background: #c9bea5;
+      box-shadow: 8px 10px 20px rgba(0,0,0,.2);
+    }
+    .piece.front { left: 15%; top: 25%; width: 65%; height: 65%; }
+    .piece.back { left: 24%; top: 20%; width: 65%; height: 65%; background: #a99f8b; z-index: -1; }
+    .piece.side { right: -3%; top: 25%; width: 15%; height: 65%; background: #aaa18d; transform: skewY(-15deg); }
+    .piece.bottom { left: 15%; bottom: 1%; width: 65%; height: 8%; background: #aaa18d; transform: skewX(-35deg); }
+    .handles {
+      position: absolute;
+      left: 30%;
+      top: 2%;
+      width: 37%;
+      height: 30%;
+      border: 8px solid #c9bea5;
+      border-bottom: 0;
+      border-radius: 50% 50% 0 0;
+    }
+    .bag-mark {
+      position: absolute;
+      left: 26%;
+      top: 48%;
+      width: 45%;
+      color: #5e645a;
+      text-align: center;
+      font: 800 clamp(9px, 1.2vw, 16px)/1.2 "Manrope", sans-serif;
+      letter-spacing: .08em;
+      opacity: 0;
+    }
+    .bag-mark small { display: block; font-size: .55em; margin-top: 5px; }
+    .stitch {
+      position: absolute;
+      inset: 28% 23% 13% 19%;
+      border: 1px dashed rgba(70,70,60,.65);
+      opacity: 0;
+    }
+    .visual-label {
+      position: absolute;
+      right: 7%;
+      bottom: 7%;
+      color: rgba(255,255,255,.35);
+      font-size: 9px;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+    }
+
+    .after-content { background: var(--ivory); }
+    .section {
+      padding: clamp(70px, 9vw, 140px) 6%;
+      border-bottom: 1px solid var(--line);
+    }
+    .section-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr;
+      gap: 10%;
+    }
+    .section h2 {
+      font: 800 clamp(34px, 5vw, 68px)/1.02 "Manrope", sans-serif;
+      letter-spacing: -.06em;
+      text-transform: uppercase;
+      max-width: 750px;
+      margin: 20px 0;
+    }
+    .section p {
+      color: #666b66;
+      line-height: 1.8;
+      max-width: 620px;
+      font-size: 14px;
+    }
+    .image-placeholder {
+      min-height: 350px;
+      background: #d9d9cf;
+      display: flex;
+      align-items: end;
+      padding: 24px;
+      color: #6b706a;
+      font-size: 10px;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+    .capability-list { margin-top: 35px; }
+    .capability {
+      display: flex;
+      justify-content: space-between;
+      padding: 18px 0;
+      border-top: 1px solid var(--line);
+      font: 600 16px "Manrope", sans-serif;
+    }
+    .capability span { color: var(--muted); font: 10px "DM Sans", sans-serif; }
+    .reasons {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0 30px;
+      margin-top: 55px;
+    }
+    .reason { border-top: 1px solid var(--dark); padding: 20px 0 30px; }
+    .reason small { color: #a87431; font-size: 10px; }
+    .reason h3 { font: 700 18px "Manrope", sans-serif; margin: 20px 0 8px; }
+    .reason p { font-size: 12px; }
+    .showcase {
+      display: flex;
+      gap: 20px;
+      overflow-x: auto;
+      padding: 20px 0 15px;
+    }
+    .showcase-item {
+      flex: 0 0 220px;
+      background: #e9e7df;
+      border: 0;
+      text-align: left;
+      padding: 25px;
+      color: var(--dark);
+    }
+    .showcase-item .mini-bag {
+      width: 95px;
+      height: 110px;
+      margin: 30px auto 45px;
+      transition: transform .25s;
+    }
+    .showcase-item .mini-bag::before {
+      width: 42px; height: 35px; left: 23px; top: -32px; border-width: 5px;
+    }
+    .showcase-item:hover .mini-bag { transform: translateY(-7px); }
+    .showcase-item strong { font-size: 12px; }
+    .showcase-item small { display: block; margin-top: 7px; color: var(--muted); }
+
+    .contact-section { background: var(--dark); color: white; }
+    .contact-section p { color: #aeb2aa; }
+    .contact-links { display: grid; gap: 14px; margin-top: 30px; font-size: 13px; }
+    .contact-links a { text-decoration: underline; text-underline-offset: 4px; }
+    .contact-links .missing { color: #aeb2aa; }
+    footer {
+      padding: 30px 6%;
+      background: var(--dark);
+      color: #aeb2aa;
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      font-size: 10px;
+      letter-spacing: .06em;
+    }
+
+    dialog {
+      width: min(1120px, 94vw);
+      max-height: 92vh;
+      border: 0;
+      padding: 0;
+      background: var(--ivory);
+      color: var(--dark);
+      overflow: auto;
+    }
+    dialog::backdrop { background: rgba(10,12,12,.76); }
+    .modal-header {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: var(--ivory);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 20px 30px;
+      border-bottom: 1px solid var(--line);
+    }
+    .modal-header strong { font: 800 12px "Manrope", sans-serif; letter-spacing: .08em; }
+    .close-button { border: 0; background: none; font-size: 28px; line-height: 1; }
+    .detail-layout, .custom-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+    .detail-visual, .preview-area {
+      min-height: 520px;
+      background: #e4e2d9;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 35px;
+      overflow: hidden;
+    }
+    .detail-copy, .custom-form { padding: clamp(25px, 5vw, 60px); }
+    .detail-copy h2, .custom-form h2 {
+      font: 800 clamp(30px, 4vw, 48px)/1.05 "Manrope", sans-serif;
+      letter-spacing: -.06em;
+      margin: 15px 0;
+    }
+    .detail-copy p, .custom-form > p {
+      color: #6c716a;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .detail-specs { margin: 30px 0; }
+    .detail-specs div {
+      padding: 13px 0;
+      border-top: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      font-size: 12px;
+      gap: 10px;
+    }
+    .detail-specs dt { color: var(--muted); }
+    .detail-specs dd { margin: 0; }
+    .gallery-controls { display: flex; gap: 8px; margin-top: 25px; }
+    .gallery-controls button {
+      padding: 9px 14px;
+      background: transparent;
+      border: 1px solid #a9aaa1;
+      font-size: 10px;
+    }
+    .gallery-controls button.active { background: var(--dark); color: white; border-color: var(--dark); }
+    .preview-bag {
+      position: relative;
+      width: 190px;
+      height: 220px;
+      background: var(--bag-color);
+      box-shadow: 15px 18px 25px rgba(0,0,0,.16);
+      transition: background .3s, transform .4s;
+    }
+    .preview-bag::before {
+      content: "";
+      position: absolute;
+      left: 48px;
+      top: -70px;
+      width: 85px;
+      height: 80px;
+      border: 12px solid var(--bag-color);
+      border-bottom: 0;
+      border-radius: 55% 55% 0 0;
+      transition: border-color .3s;
+    }
+    .preview-bag::after {
+      content: "";
+      position: absolute;
+      right: -24px;
+      top: 8px;
+      height: 100%;
+      width: 24px;
+      background: rgba(0,0,0,.16);
+      transform: skewY(18deg);
+      transform-origin: left;
+    }
+    .preview-bag.side-view { transform: rotateY(-38deg); }
+    .preview-logo {
+      position: absolute;
+      top: 42%;
+      width: 100%;
+      text-align: center;
+      font: 800 13px "Manrope", sans-serif;
+      letter-spacing: .1em;
+      color: rgba(30,35,30,.55);
+    }
+    .preview-caption {
+      margin-top: 45px;
+      color: #777a72;
+      font-size: 10px;
+      text-align: center;
+      line-height: 1.6;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+    .field { display: flex; flex-direction: column; gap: 7px; }
+    .field.wide { grid-column: 1 / -1; }
+    .field label { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      border: 1px solid #c8c9bf;
+      background: transparent;
+      color: var(--dark);
+      border-radius: 0;
+      padding: 11px;
+      min-height: 43px;
+      font-size: 12px;
+    }
+    .field textarea { min-height: 90px; resize: vertical; }
+    .form-note { font-size: 11px; color: #747873; line-height: 1.6; margin: 15px 0; }
+    .form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .status { color: #815722; font-size: 12px; line-height: 1.5; min-height: 18px; margin-top: 12px; }
+
+    @media (max-width: 1000px) {
+      :root { --sidebar-width: 34%; }
+      .main-nav { gap: 14px; }
+      .main-nav a { font-size: 10px; }
+      .header-link { display: none; }
+      .scene-copy h1 { font-size: clamp(34px, 5vw, 58px); }
+    }
+    @media (max-width: 720px) {
+      :root { --header-height: 68px; }
+      .site-header { padding: 0 5%; }
+      .menu-toggle { display: block; }
+      .main-nav {
+        display: none;
+        position: absolute;
+        top: var(--header-height);
+        left: 0;
+        right: 0;
+        background: var(--ivory);
+        padding: 20px 5%;
+        border-bottom: 1px solid var(--line);
+        flex-direction: column;
+        align-items: start;
+      }
+      .main-nav.open { display: flex; }
+      .main-nav a { font-size: 13px; padding: 5px 0; }
+      .experience { display: flex; flex-direction: column; }
+      .catalogue {
+        width: 100%;
+        height: auto;
+        position: relative;
+        border-right: 0;
+      }
+      .catalogue-head { padding: 25px 5% 12px; }
+      .catalogue-title-row { margin-top: 12px; }
+      .catalogue-note { margin-top: 8px; }
+      .product-list {
+        display: flex;
+        overflow-x: auto;
+        padding: 0 5% 10px;
+        gap: 12px;
+      }
+      .product-row {
+        flex: 0 0 185px;
+        grid-template-columns: 45px 1fr;
+        gap: 10px;
+        border: 1px solid var(--line);
+        padding: 9px;
+      }
+      .product-thumb { height: 50px; }
+      .product-row small { font-size: 9px; }
+      .product-arrow { display: none; }
+      .catalogue-footer { padding: 10px 5% 20px; border-top: 0; }
+      .catalogue-links { display: none; }
+      .journey { width: 100%; }
+      .journey-track { height: 560vh; }
+      .scene { min-height: 0; height: 100svh; }
+      .scene-copy { left: 6%; bottom: 12%; }
+      .scene-copy h1 { font-size: clamp(34px, 9vw, 52px); }
+      .scene-copy p { font-size: 12px; max-width: 270px; }
+      .scene-top { top: 24px; }
+      .roll { left: 42%; top: 28%; width: 45%; height: 19%; }
+      .fabric { left: 40%; top: 46%; width: 60%; height: 15%; }
+      .machine { left: 45%; top: 25%; width: 48%; height: 28%; }
+      .assembly { left: 48%; top: 20%; width: 40%; height: 36%; }
+      .print-mark { top: 49%; left: 65%; }
+      .section { padding: 70px 5%; }
+      .section-grid, .detail-layout, .custom-layout { grid-template-columns: 1fr; }
+      .section-grid { gap: 30px; }
+      .reasons { grid-template-columns: 1fr 1fr; gap: 0 20px; }
+      .image-placeholder { min-height: 250px; }
+      .detail-visual, .preview-area { min-height: 380px; padding-top: 100px; }
+      .custom-form, .detail-copy { padding: 25px; }
+      footer { flex-direction: column; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
+      .journey-track { height: auto; }
+      .scene { position: relative; min-height: 650px; }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="site-header" id="home">
+    <a class="brand" href="#home" aria-label="Shree Anjani Bag home">
+      <!-- Replace this text mark with the supplied unaltered logo when available. -->
+      <span class="brand-mark" aria-hidden="true">SAB</span>
+      <span class="brand-copy">
+        <strong>SHREE ANJANI BAG</strong>
+        <small>Non-woven bag manufacturing</small>
+      </span>
+    </a>
+
+    <button class="menu-toggle" id="menuToggle" aria-label="Open menu" aria-expanded="false">☰</button>
+
+    <nav class="main-nav" id="mainNav" aria-label="Main navigation">
+      <a href="#home">Home</a>
+      <a href="#products">Products</a>
+      <a href="#manufacturing">Manufacturing</a>
+      <a href="#about">About</a>
+      <a href="#contact">Contact</a>
+    </nav>
+
+    <a class="header-link" href="#contact">START AN ENQUIRY ↗</a>
+  </header>
+
+  <main>
+    <div class="experience" id="products">
+      <aside class="catalogue" aria-label="Product catalogue">
+        <div class="catalogue-head">
+          <div class="eyebrow">The catalogue</div>
+          <div class="catalogue-title-row">
+            <h2>Made to<br />carry more.</h2>
+            <span class="count">10 BAG STYLES</span>
+          </div>
+          <p class="catalogue-note">
+            Explore potential styles. Availability and specifications are confirmed on enquiry.
+          </p>
+        </div>
+
+        <div class="product-list" id="productList"></div>
+
+        <div class="catalogue-footer">
+          <button class="button full open-custom" type="button">
+            Create a custom bag <span>↗</span>
+          </button>
+          <div class="catalogue-links">
+            <a href="#contact">Contact us ↗</a>
+            <a href="#manufacturing">Explore the process ↓</a>
+          </div>
+        </div>
+      </aside>
+
+      <section class="journey" id="manufacturing" aria-label="Manufacturing journey">
+        <div class="journey-track" id="journeyTrack">
+          <div class="scene" id="scene">
+            <div class="scene-bg"></div>
+            <div class="visual" aria-hidden="true">
+              <div class="floor"></div>
+              <div class="roll" id="roll"></div>
+              <div class="fabric" id="fabric"></div>
+              <div class="machine" id="machine"></div>
+              <div class="print-mark" id="printMark">YOUR BRAND</div>
+              <div class="assembly" id="assembly">
+                <div class="piece back"></div>
+                <div class="piece front"></div>
+                <div class="piece side"></div>
+                <div class="piece bottom"></div>
+                <div class="handles"></div>
+                <div class="bag-mark">YOUR BRAND<small>MADE TO CARRY</small></div>
+                <div class="stitch"></div>
+              </div>
+              <div class="visual-label">Conceptual process visualization</div>
+            </div>
+
+            <div class="scene-top">
+              <span>Material → Meaning</span>
+              <span>Shree Anjani Bag / The process</span>
+            </div>
+
+            <div class="scene-copy" aria-live="polite">
+              <div class="stage-index" id="stageIndex">01 / 07 — Raw material</div>
+              <h1 id="stageTitle">Every bag begins with a single thread.</h1>
+              <p id="stageDescription">
+                Quality non-woven fabric is the foundation of every product we manufacture.
+              </p>
+              <button class="button open-custom" id="stageCta" type="button" hidden>
+                Request a custom quote <span>↗</span>
+              </button>
+            </div>
+
+            <div class="scene-bottom">
+              <span id="progressText">Scroll to explore</span>
+              <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+              <span id="progressNumber">01 / 07</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="after-content">
+          <section class="section" id="about">
+            <div class="section-grid">
+              <div><div class="eyebrow">01 / Our story</div></div>
+              <div>
+                <h2>Built on trust. Made for everyday use.</h2>
+                <p>
+                  Shree Anjani Bag is a non-woven bag manufacturer focused on
+                  turning material into practical, customizable bags for everyday use.
+                  From fabric preparation to the finished product, the journey is
+                  shaped around the requirements of each enquiry.
+                </p>
+                <div class="image-placeholder">
+                  Add your verified factory photograph here
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="section">
+            <div class="section-grid">
+              <div>
+                <div class="eyebrow">02 / What goes into a bag</div>
+                <h2>Made with intention.</h2>
+                <p>
+                  Explore the manufacturing stages and discuss the right
+                  combination of material, construction and branding for your project.
+                </p>
+              </div>
+              <div class="capability-list">
+                <div class="capability">Raw material handling <span>01</span></div>
+                <div class="capability">Fabric preparation & cutting <span>02</span></div>
+                <div class="capability">Custom printing <span>03</span></div>
+                <div class="capability">Bag production <span>04</span></div>
+                <div class="capability">Customization <span>05</span></div>
+                <div class="capability">Quality inspection <span>06</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="section">
+            <div class="eyebrow">03 / Designed around you</div>
+            <h2>Considered from<br />every angle.</h2>
+            <div class="reasons">
+              <div class="reason"><small>01</small><h3>Custom branding</h3><p>Discuss artwork and printing for your brand.</p></div>
+              <div class="reason"><small>02</small><h3>Material choices</h3><p>Enquire about suitable GSM for your requirements.</p></div>
+              <div class="reason"><small>03</small><h3>Bulk enquiries</h3><p>Share your quantity and project timeline with us.</p></div>
+              <div class="reason"><small>04</small><h3>Different styles</h3><p>Explore a range of bag constructions.</p></div>
+              <div class="reason"><small>05</small><h3>Custom sizing</h3><p>Tell us the dimensions your product needs.</p></div>
+              <div class="reason"><small>06</small><h3>Made for reuse</h3><p>Discuss practical bag options for repeated use.</p></div>
+            </div>
+          </section>
+
+          <section class="section">
+            <div class="eyebrow">04 / The collection</div>
+            <h2>Find your form.</h2>
+            <p>Choose a starting point. We can discuss the details together.</p>
+            <div class="showcase" id="showcase"></div>
+          </section>
+
+          <section class="section contact-section" id="contact">
+            <div class="section-grid">
+              <div>
+                <div class="eyebrow">05 / Let's make something</div>
+                <h2>Have a bag in mind?</h2>
+                <p>Tell us what you need and start a conversation about your custom order.</p>
+                <button class="button open-custom" type="button" style="background:white;color:#171a1b;border-color:white">
+                  Start your enquiry <span>↗</span>
+                </button>
+              </div>
+              <div>
+                <div class="contact-links" id="contactLinks"></div>
+              </div>
+            </div>
+          </section>
+
+          <footer>
+            <span>© <span id="year"></span> SHREE ANJANI BAG</span>
+            <span>FROM MATERIAL TO MEANING.</span>
+            <a href="#home">BACK TO TOP ↑</a>
+          </footer>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="productDialog" aria-labelledby="productDialogTitle">
+    <div class="modal-header">
+      <strong>SHREE ANJANI BAG / PRODUCT DETAILS</strong>
+      <button class="close-button" type="button" data-close="productDialog" aria-label="Close product details">×</button>
+    </div>
+    <div class="detail-layout">
+      <div class="detail-visual">
+        <div class="preview-bag" id="detailBag">
+          <div class="preview-logo">YOUR BRAND</div>
+        </div>
+        <div class="gallery-controls">
+          <button type="button" class="active" data-view="front">Front view</button>
+          <button type="button" data-view="side">Side view</button>
+        </div>
+        <div class="preview-caption">Conceptual preview · replace with product photography</div>
+      </div>
+      <div class="detail-copy">
+        <div class="eyebrow">A starting point for your project</div>
+        <h2 id="productDialogTitle"></h2>
+        <p id="productDescription"></p>
+        <dl class="detail-specs">
+          <div><dt>Material</dt><dd>Non-woven fabric; confirm on enquiry</dd></div>
+          <div><dt>GSM</dt><dd>Discuss material weight</dd></div>
+          <div><dt>Sizes</dt><dd>Custom dimensions on enquiry</dd></div>
+          <div><dt>Colours</dt><dd>Subject to confirmation</dd></div>
+          <div><dt>Handles</dt><dd>Discuss construction options</dd></div>
+          <div><dt>Printing</dt><dd>Custom branding on enquiry</dd></div>
+        </dl>
+        <button class="button full" id="productEnquiry" type="button">Enquire about this bag <span>↗</span></button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="customDialog" aria-labelledby="customDialogTitle">
+    <div class="modal-header">
+      <strong>SHREE ANJANI BAG / CUSTOM ENQUIRY</strong>
+      <button class="close-button" type="button" data-close="customDialog" aria-label="Close custom enquiry">×</button>
+    </div>
+    <div class="custom-layout">
+      <div class="preview-area">
+        <div class="preview-bag" id="customBag">
+          <div class="preview-logo" id="previewLogo">YOUR BRAND</div>
+        </div>
+        <div class="preview-caption">
+          Illustrative colour preview<br />
+          Final construction and colour subject to confirmation
+        </div>
+      </div>
+
+      <form class="custom-form" id="enquiryForm">
+        <div class="eyebrow">Made for your requirements</div>
+        <h2 id="customDialogTitle">Let's create your bag.</h2>
+        <p>Share your requirements. All options and availability are subject to confirmation.</p>
+
+        <div class="form-grid">
+          <div class="field wide">
+            <label for="bagType">Bag category *</label>
+            <select id="bagType" name="bagType" required></select>
+          </div>
+          <div class="field">
+            <label for="bagColor">Colour</label>
+            <select id="bagColor" name="bagColor">
+              <option value="Natural" data-color="#d5c9ad">Natural</option>
+              <option value="White" data-color="#eeeede">White</option>
+              <option value="Black" data-color="#373b38">Black</option>
+              <option value="Navy" data-color="#47586c">Navy</option>
+              <option value="Red" data-color="#a9594e">Red</option>
+              <option value="Other" data-color="#c4c4b9">Other / discuss</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bagSize">Size</label>
+            <input id="bagSize" name="bagSize" placeholder="e.g. width × height × gusset" />
+          </div>
+          <div class="field">
+            <label for="gsm">GSM</label>
+            <input id="gsm" name="gsm" placeholder="Specify or ask for advice" />
+          </div>
+          <div class="field">
+            <label for="handle">Handle type</label>
+            <select id="handle" name="handle">
+              <option>To discuss</option>
+              <option>D-cut</option>
+              <option>W-cut</option>
+              <option>Loop handle</option>
+              <option>Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="printing">Printing</label>
+            <select id="printing" name="printing">
+              <option>To discuss</option>
+              <option>No printing</option>
+              <option>Single colour</option>
+              <option>Multiple colours</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="logoRequired">Custom logo</label>
+            <select id="logoRequired" name="logoRequired">
+              <option>To discuss</option>
+              <option>Yes</option>
+              <option>No</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="quantity">Quantity *</label>
+            <input id="quantity" name="quantity" type="number" min="1" required placeholder="Number of bags" />
+          </div>
+          <div class="field">
+            <label for="customerName">Your name *</label>
+            <input id="customerName" name="customerName" required autocomplete="name" />
+          </div>
+          <div class="field">
+            <label for="company">Company</label>
+            <input id="company" name="company" autocomplete="organization" />
+          </div>
+          <div class="field">
+            <label for="phone">Phone *</label>
+            <input id="phone" name="phone" type="tel" required autocomplete="tel" />
+          </div>
+          <div class="field wide">
+            <label for="email">Email *</label>
+            <input id="email" name="email" type="email" required autocomplete="email" />
+          </div>
+          <div class="field wide">
+            <label for="message">Additional details</label>
+            <textarea id="message" name="message" placeholder="Tell us about your project, dimensions or timeline."></textarea>
+          </div>
+          <div class="field wide">
+            <label for="artwork">Logo or design file</label>
+            <input id="artwork" name="artwork" type="file" accept="image/*,.pdf,.ai,.eps" />
+          </div>
+        </div>
+
+        <p class="form-note">
+          Files cannot be sent automatically through WhatsApp or an email draft.
+          Please attach your selected file manually when sending your enquiry.
+        </p>
+        <div class="form-actions">
+          <button class="button" type="submit">Enquire via WhatsApp ↗</button>
+          <button class="button light" id="emailEnquiry" type="button">Prepare email ↗</button>
+        </div>
+        <div class="status" id="formStatus" role="status"></div>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+
+  <script>
+    /*
+      EDIT VERIFIED DETAILS HERE.
+      WhatsApp must include the country code and digits only, e.g. 919XXXXXXXXX.
+      Leave blank until verified. No message is sent without the visitor's action.
+    */
+    const SITE_CONFIG = {
+      whatsappNumber: "",
+      phoneDisplay: "",
+      phoneHref: "",
+      email: "",
+      factoryAddress: "",
+      googleMapsUrl: ""
+    };
+
+    // Editable catalogue concepts; availability is not asserted.
+    const PRODUCTS = [
+      { name: "D-Cut Non-Woven Bags", description: "A simple cut-handle format for everyday carrying.", color: "#c8bca1" },
+      { name: "W-Cut Non-Woven Bags", description: "A familiar carry-bag silhouette with cut handles.", color: "#ddd9c9" },
+      { name: "Loop Handle Bags", description: "A versatile format with attached carrying handles.", color: "#87988a" },
+      { name: "Box Type Bags", description: "A structured shape for products needing more space.", color: "#b9a58e" },
+      { name: "Grocery Bags", description: "A practical format for daily shopping requirements.", color: "#999d85" },
+      { name: "Shopping Bags", description: "A customizable carry format for retail.", color: "#cdb9a7" },
+      { name: "Jewellery Bags", description: "A compact presentation format for smaller items.", color: "#b7aaa2" },
+      { name: "Gold Non-Woven Bags", description: "Discuss a gold-toned finish for your presentation.", color: "#bd9e64" },
+      { name: "Printed Promotional Bags", description: "A canvas for campaign artwork and messaging.", color: "#b5b6a8" },
+      { name: "Custom Logo Bags", description: "An enquiry starting point for branded bags.", color: "#aaa997" }
+    ];
+
+    const STAGES = [
+      {
+        label: "Raw material",
+        title: "Every bag begins with a single thread.",
+        description: "Quality non-woven fabric is the foundation of every product we manufacture."
+      },
+      {
+        label: "Fabric preparation",
+        title: "Precision starts before production.",
+        description: "Fabric is prepared, aligned and cut into the dimensions needed for each design."
+      },
+      {
+        label: "Custom printing",
+        title: "Your brand. Your design. Your identity.",
+        description: "Artwork and colour bring a distinctive identity to the material."
+      },
+      {
+        label: "Bag components",
+        title: "Every detail has its place.",
+        description: "Panels, gussets, base and handles come together as the shape begins to emerge."
+      },
+      {
+        label: "Stitching & manufacturing",
+        title: "Crafted by people. Perfected by process.",
+        description: "Bag components are joined, handles attached and the finished form takes shape."
+      },
+      {
+        label: "Quality check",
+        title: "Quality is never an afterthought.",
+        description: "The details matter: construction, handles and print are considered before delivery."
+      },
+      {
+        label: "Finished bag",
+        title: "From a roll of fabric to something your customers carry.",
+        description: "Create your custom bag. Start with your idea and make it your own."
+      }
+    ];
+
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+    const productList = $("#productList");
+    const showcase = $("#showcase");
+    const productDialog = $("#productDialog");
+    const customDialog = $("#customDialog");
+    const form = $("#enquiryForm");
+    let selectedProduct = 0;
+    let activeStage = -1;
+
+    PRODUCTS.forEach((product, index) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "product-row";
+      row.setAttribute("aria-label", `View details for ${product.name}`);
+      row.innerHTML = `
+        <span class="product-thumb"><span class="mini-bag" style="--thumb-color:${product.color}"></span></span>
+        <span><strong>${product.name}</strong><small>${product.description}</small></span>
+        <span class="product-arrow" aria-hidden="true">↗</span>`;
+      row.addEventListener("click", () => openProduct(index));
+      productList.appendChild(row);
+
+      const option = document.createElement("option");
+      option.value = product.name;
+      option.textContent = product.name;
+      $("#bagType").appendChild(option);
+
+      if (index < 6) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "showcase-item";
+        card.innerHTML = `
+          <span class="mini-bag" style="--thumb-color:${product.color}"></span>
+          <strong>${product.name}</strong>
+          <small>Explore details ↗</small>`;
+        card.addEventListener("click", () => openProduct(index));
+        showcase.appendChild(card);
+      }
+    });
+
+    function openDialog(dialog) {
+      if (!dialog.open) dialog.showModal();
+      document.body.classList.add("modal-open");
+    }
+
+    function closeDialog(dialog) {
+      if (dialog.open) dialog.close();
+      if (!document.querySelector("dialog[open]")) {
+        document.body.classList.remove("modal-open");
+      }
+    }
+
+    $$("[data-close]").forEach(button => {
+      button.addEventListener("click", () => closeDialog(document.getElementById(button.dataset.close)));
+    });
+
+    $$("dialog").forEach(dialog => {
+      dialog.addEventListener("close", () => {
+        if (!document.querySelector("dialog[open]")) document.body.classList.remove("modal-open");
+      });
+      dialog.addEventListener("click", event => {
+        if (event.target === dialog) closeDialog(dialog);
+      });
+    });
+
+    function openProduct(index) {
+      selectedProduct = index;
+      const product = PRODUCTS[index];
+      $("#productDialogTitle").textContent = product.name;
+      $("#productDescription").textContent = product.description + " Specifications, colours and availability are confirmed on enquiry.";
+      $("#detailBag").style.setProperty("--bag-color", product.color);
+      $("#detailBag").classList.remove("side-view");
+      $$("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === "front"));
+      openDialog(productDialog);
+    }
+
+    $$("[data-view]").forEach(button => {
+      button.addEventListener("click", () => {
+        $("#detailBag").classList.toggle("side-view", button.dataset.view === "side");
+        $$("[data-view]").forEach(item => item.classList.toggle("active", item === button));
+      });
+    });
+
+    function openCustom(productName) {
+      if (productName) $("#bagType").value = productName;
+      closeDialog(productDialog);
+      openDialog(customDialog);
+      updatePreview();
+    }
+
+    $("#productEnquiry").addEventListener("click", () => openCustom(PRODUCTS[selectedProduct].name));
+    $$(".open-custom").forEach(button => button.addEventListener("click", () => openCustom()));
+
+    function updatePreview() {
+      const colorOption = $("#bagColor").selectedOptions[0];
+      $("#customBag").style.setProperty("--bag-color", colorOption.dataset.color);
+      $("#previewLogo").textContent = $("#printing").value === "No printing" ? "" : "YOUR BRAND";
+      $("#previewLogo").style.color = ["Black", "Navy"].includes($("#bagColor").value)
+        ? "rgba(255,255,255,.7)"
+        : "rgba(30,35,30,.55)";
+    }
+    $("#bagColor").addEventListener("change", updatePreview);
+    $("#printing").addEventListener("change", updatePreview);
+
+    function enquiryText() {
+      const data = new FormData(form);
+      const file = $("#artwork").files[0];
+      return [
+        "Hello Shree Anjani Bag, I would like a custom bag quote.",
+        "",
+        `Product: ${data.get("bagType")}`,
+        `Colour: ${data.get("bagColor")}`,
+        `Size: ${data.get("bagSize") || "To discuss"}`,
+        `GSM: ${data.get("gsm") || "To discuss"}`,
+        `Handle: ${data.get("handle")}`,
+        `Printing: ${data.get("printing")}`,
+        `Custom logo: ${data.get("logoRequired")}`,
+        `Quantity: ${data.get("quantity")}`,
+        "",
+        `Name: ${data.get("customerName")}`,
+        `Company: ${data.get("company") || "Not provided"}`,
+        `Phone: ${data.get("phone")}`,
+        `Email: ${data.get("email")}`,
+        `Message: ${data.get("message") || "None"}`,
+        file ? `Design file selected: ${file.name} (will be attached separately)` : ""
+      ].filter(Boolean).join("\n");
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const number = SITE_CONFIG.whatsappNumber.replace(/\D/g, "");
+      if (!number) {
+        $("#formStatus").textContent = "WhatsApp is not configured yet. Please add a verified number to SITE_CONFIG.";
+        return;
+      }
+      $("#formStatus").textContent = $("#artwork").files.length
+        ? "WhatsApp opened. Please attach your design file manually."
+        : "WhatsApp opened. Review and send your message there.";
+      window.open(`https://wa.me/${number}?text=${encodeURIComponent(enquiryText())}`, "_blank", "noopener,noreferrer");
+    });
+
+    $("#emailEnquiry").addEventListener("click", () => {
+      if (!form.reportValidity()) return;
+      if (!SITE_CONFIG.email) {
+        $("#formStatus").textContent = "Email is not configured yet. Please add a verified address to SITE_CONFIG.";
+        return;
+      }
+      $("#formStatus").textContent = $("#artwork").files.length
+        ? "Your email draft is ready. Please attach your design file manually."
+        : "Your email draft is ready to review and send.";
+      location.href = `mailto:${encodeURIComponent(SITE_CONFIG.email)}?subject=${encodeURIComponent("Custom bag enquiry")}&body=${encodeURIComponent(enquiryText())}`;
+    });
+
+    function addContact(label, value, href) {
+      const container = $("#contactLinks");
+      const row = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = label + "  ";
+      row.appendChild(title);
+      if (value && href) {
+        const link = document.createElement("a");
+        link.href = href;
+        link.textContent = value;
+        if (href.startsWith("http")) {
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+        row.appendChild(link);
+      } else {
+        const text = document.createElement("span");
+        text.className = "missing";
+        text.textContent = value || "Details to be supplied";
+        row.appendChild(text);
+      }
+      container.appendChild(row);
+    }
+
+    addContact("Phone", SITE_CONFIG.phoneDisplay, SITE_CONFIG.phoneHref);
+    addContact("WhatsApp", SITE_CONFIG.whatsappNumber ? "Start a conversation ↗" : "", SITE_CONFIG.whatsappNumber ? `https://wa.me/${SITE_CONFIG.whatsappNumber.replace(/\D/g, "")}` : "");
+    addContact("Email", SITE_CONFIG.email, SITE_CONFIG.email ? `mailto:${SITE_CONFIG.email}` : "");
+    addContact("Factory", SITE_CONFIG.factoryAddress, SITE_CONFIG.googleMapsUrl);
+    $("#year").textContent = new Date().getFullYear();
+
+    $("#menuToggle").addEventListener("click", () => {
+      const open = $("#mainNav").classList.toggle("open");
+      $("#menuToggle").setAttribute("aria-expanded", String(open));
+      $("#menuToggle").setAttribute("aria-label", open ? "Close menu" : "Open menu");
+    });
+    $$("#mainNav a").forEach(link => link.addEventListener("click", () => {
+      $("#mainNav").classList.remove("open");
+      $("#menuToggle").setAttribute("aria-expanded", "false");
+      $("#menuToggle").setAttribute("aria-label", "Open menu");
+    }));
+
+    function showStage(index) {
+      index = Math.max(0, Math.min(STAGES.length - 1, index));
+      if (index === activeStage) return;
+      activeStage = index;
+      const stage = STAGES[index];
+      const number = String(index + 1).padStart(2, "0");
+      $("#stageIndex").textContent = `${number} / 07 — ${stage.label}`;
+      $("#stageTitle").textContent = stage.title;
+      $("#stageDescription").textContent = stage.description;
+      $("#progressNumber").textContent = `${number} / 07`;
+      $("#progressText").textContent = index === 6 ? "The finished bag" : "Scroll to explore";
+      $("#stageCta").hidden = index !== 6;
+    }
+
+    function updateProgress(progress) {
+      const value = Math.max(0, Math.min(1, progress));
+      $("#progressFill").style.width = `${value * 100}%`;
+      showStage(Math.min(6, Math.floor(value * 7)));
+    }
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!reducedMotion && window.gsap && window.ScrollTrigger) {
+      gsap.registerPlugin(ScrollTrigger);
+
+      const timeline = gsap.timeline({
+        scrollTrigger: {
+          trigger: "#journeyTrack",
+          start: "top top",
+          end: "bottom bottom",
+          scrub: 0.35,
+          onUpdate: self => updateProgress(self.progress)
+        }
+      });
+
+      timeline
+        .to("#roll", { xPercent: -8, rotation: -13, scale: 1.08, duration: 1 })
+        .fromTo("#fabric", { scaleX: .35 }, { scaleX: 1.1, duration: 1 }, 0)
+        .to("#machine", { opacity: 1, x: 0, duration: .7 }, 1)
+        .to("#roll", { opacity: .25, xPercent: -45, duration: .8 }, 1.1)
+        .to("#fabric", { xPercent: 20, duration: 1 }, 1.3)
+        .to("#printMark", { opacity: 1, duration: .5 }, 2.2)
+        .to("#printMark", { x: 60, duration: .8 }, 2.5)
+        .to(["#machine", "#fabric", "#printMark", "#roll"], { opacity: 0, duration: .6 }, 3)
+        .to("#assembly", { opacity: 1, duration: .5 }, 3)
+        .fromTo(".piece.back", { x: 75, y: -25 }, { x: 8, y: -5, duration: 1 }, 3.1)
+        .fromTo(".piece.side", { x: 65 }, { x: 0, duration: 1 }, 3.1)
+        .fromTo(".piece.bottom", { y: 65 }, { y: 0, duration: 1 }, 3.1)
+        .fromTo(".handles", { y: -55, opacity: 0 }, { y: 0, opacity: 1, duration: .8 }, 4)
+        .to(".stitch", { opacity: .8, duration: .5 }, 4.3)
+        .to(".bag-mark", { opacity: 1, duration: .5 }, 5)
+        .to("#assembly", { scale: 1.15, rotationY: 12, duration: 1 }, 5.2)
+        .to("#assembly", { rotationY: -8, duration: .8 }, 6)
+        .to("#assembly", { rotationY: 0, duration: .4 }, 6.8);
+    } else if (!reducedMotion) {
+      // Native-scroll fallback if the GSAP CDN is unavailable.
+      const update = () => {
+        const track = $("#journeyTrack");
+        const rect = track.getBoundingClientRect();
+        const distance = track.offsetHeight - window.innerHeight;
+        updateProgress(distance > 0 ? -rect.top / distance : 0);
+      };
+      window.addEventListener("scroll", update, { passive: true });
+      window.addEventListener("resize", update);
+      update();
+    } else {
+      // Reduced-motion mode presents a static final state.
+      showStage(6);
+      $("#progressFill").style.width = "100%";
+      $("#roll").style.opacity = "0";
+      $("#fabric").style.opacity = "0";
+      $("#assembly").style.opacity = "1";
+      $(".bag-mark").style.opacity = "1";
+      $(".stitch").style.opacity = ".8";
+    }
+  </script>
+</body>
+</html>
+```
+
+**To use:** save as `index.html` and open it in a browser. Before publishing, replace the conceptual graphics and text mark with your actual photography and unaltered logo, configure the verified contact information, and confirm the product categories and capabilities. The form currently opens WhatsApp or an email draft; it does not store or upload enquiries to a server.

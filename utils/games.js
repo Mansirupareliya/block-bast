@@ -63,4 +63,13 @@ export const GAMES = [
     cardImage: require('../assets/colorconnect_card.png'), // full card art, 600x714
     cardAspect: 600 / 714,
   },
+  {
+    id: 'hillclimb',
+    name: 'Hill Climb 4x4',
+    category: 'RACING',
+    accent: '#F2662B',
+    gradientColors: ['#FFB25C', '#F2662B', '#B8361A'],
+    emoji: '🚙',
+    logoLabel: 'HILL CLIMB 4x4',
+  },
 ];
