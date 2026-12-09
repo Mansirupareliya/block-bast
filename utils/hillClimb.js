@@ -34,6 +34,27 @@ export function terrainSlope(x) {
   return (terrainHeight(x + e) - terrainHeight(x - e)) / (2 * e);
 }
 
+// ── Gorges under the boardwalk (visual only) ─────────────────────────────
+// The whole route is a wooden boardwalk on posts. The car still drives on
+// terrainHeight(); in most BRIDGE_SPAN stretches the renderer also drops the
+// ground below the deck into a frozen gorge `bridgeDepth(x)` metres deep.
+export const BRIDGE_SPAN = 120;
+const hash = (n) => {
+  const v = Math.sin(n * 12.9898 + 4.1) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+export function bridgeDepth(x) {
+  const k = Math.floor(x / BRIDGE_SPAN);
+  if (k < 0) return 0;
+  if (k > 0 && hash(k) < 0.3) return 0;     // the first bridge always exists
+  const u = x - k * BRIDGE_SPAN;
+  const a = 22, b = 104;
+  if (u <= a || u >= b) return 0;
+  const env = Math.sin((Math.PI * (u - a)) / (b - a));
+  return (5 + hash(k + 17) * 7) * Math.min(1, env * 1.8);
+}
+
 // ── Upgrades ─────────────────────────────────────────────────────────────
 export const MAX_UPGRADE = 5;
 export const UPGRADES = [

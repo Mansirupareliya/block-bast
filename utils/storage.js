@@ -26,6 +26,8 @@ export const STORAGE_KEYS = {
   HILLCLIMB_BEST: '@hillclimb:bestDistance',
   HILLCLIMB_COINS: '@hillclimb:coins',
   HILLCLIMB_UPGRADES: '@hillclimb:upgrades',
+  // { xp, daily: { lastDay, streak }, paint, owned: [paintIds], stats: { runs, totalDist, totalCoins } }
+  HILLCLIMB_PROFILE: '@hillclimb:profile',
   FAVORITES: '@hub:favorites',
   DAILY_STREAK: '@hub:dailyStreak',
   MUSIC_ENABLED: '@hub:musicEnabled',

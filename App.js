@@ -27,6 +27,8 @@ const GAMES_WITH_BANNER = ['blockblast', 'tictactoe', 'boxpusher', 'lightpath', 
 
 export default function App() {
   const [screen, setScreen] = useState('home');
+  // True while a game is in live play (e.g. Hill Climb driving): no banner then.
+  const [hideBanner, setHideBanner] = useState(false);
   const [fontsLoaded, fontError] = useFonts(FONT_FILES);
   // Favorited game ids, e.g. { blockblast: true }. Lives here (not in Home)
   // so it survives navigating between Home and Settings, and is persisted.
@@ -78,10 +80,10 @@ export default function App() {
         {screen === 'boxpusher'   && <BoxPusherScreen    onBack={goHome} />}
         {screen === 'lightpath'   && <LightPathScreen    onBack={() => setScreen('home')} />}
         {screen === 'colorconnect' && <ColorConnectScreen onBack={goHome} />}
-        {screen === 'hillclimb'   && <HillClimbScreen    onBack={goHome} />}
+        {screen === 'hillclimb'   && <HillClimbScreen    onBack={() => { setHideBanner(false); goHome(); }} onPlayingChange={setHideBanner} />}
         {screen === 'settings'    && <SettingsScreen     onBack={() => setScreen('home')} onSelect={setScreen} likes={likes} onToggleLike={toggleLike} />}
       </View>
-      {GAMES_WITH_BANNER.includes(screen) && <AdBanner />}
+      {GAMES_WITH_BANNER.includes(screen) && !hideBanner && <AdBanner />}
     </SafeAreaProvider>
   );
 }

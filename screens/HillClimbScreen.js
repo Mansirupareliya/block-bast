@@ -1,19 +1,24 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, Pressable, StatusBar, Dimensions, ScrollView } from 'react-native';
+import { View, Image, StyleSheet, StatusBar, Share, useWindowDimensions } from 'react-native';
+import * as ScreenOrientation from 'expo-screen-orientation';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { GLView } from 'expo-gl';
-import { Renderer } from 'expo-three';
+import { Renderer, TextureLoader } from 'expo-three';
 import * as THREE from 'three';
 import { Text } from '../components/AppText';
 import BackButton from '../components/BackButton';
+import HillClimbResult from '../components/HillClimbResult';
+import HillClimbGarage, { PAINTS, DEFAULT_PROFILE } from '../components/HillClimbGarage';
 import { LEVEL_FONT } from '../utils/fonts';
-import { playTap, playClick, playMatch, playFail, playLocked, playSuccess } from '../utils/audioManager';
+import { playTap, playClick, playMatch, playFail, playLocked, playSuccess, isSfxEnabled, setSfxEnabled } from '../utils/audioManager';
 import { hapticPlace } from '../utils/haptics';
 import { STORAGE_KEYS, loadJSON, saveJSON, loadNumber, saveNumber } from '../utils/storage';
 import { noteLevelComplete, runAfterLevelAd } from '../utils/interstitialAd';
 import { useBackHandler } from '../utils/useBackHandler';
 import {
-  createCar, stepCar, terrainHeight, coinsInRange, fuelCanXs,
+  createCar, stepCar, terrainHeight, bridgeDepth, coinsInRange, fuelCanXs,
   START_X, UPGRADES, MAX_UPGRADE, upgradeCost,
 } from '../utils/hillClimb';
 
@@ -27,18 +32,25 @@ import {
 // forward. The run ends when the driver's head hits the ground or the
 // tank is empty and the car has stopped.
 
-const { width: SW } = Dimensions.get('window');
 
 const CHUNK = 50;          // terrain mesh chunk length (m)
-const STEP = 0.5;          // terrain sample spacing (m)
-const ROAD_Z = 3.2;        // half-width of the drivable strip
-const BACK_Z = -26;        // background hill layer
+const STEP = 0.5;          // terrain sample spacing (m) = one bridge plank
+const ROAD_Z = 1.7;        // half-width of the drivable strip (snow or deck)
+const BACK_Z = -4.5;       // back edge of the snow ledge the posts stand on
+const FRONT_Z = 7;         // front edge of the snow field below the boardwalk
+const DECK_T = 0.34;       // bridge deck thickness
+const FOG = 0xc5dcf3;       // the panorama's valley haze
 const COLORS = {
-  sky: 0x8fd3ff,
-  grassA: 0x6cc644, grassB: 0x5db63a, grassLip: 0x3f8f2a,
-  dirtTop: 0x9a6534, dirtMid: 0x7a4d27, dirtDeep: 0x4c2f17,
-  backHill: 0x4f9a46, backHillDeep: 0x3a7a3a,
-  body: 0xe8402a, bodyDark: 0xa82a1a, cage: 0x2b2b2b,
+  body: 0xd8231f, bodyDark: 0x8f1612,
+};
+const C = (hex) => new THREE.Color(hex);
+const PAL = {
+  snowA: C(0xe4ecf5), snowB: C(0xd8e2ee), snowLip: C(0xc2d0e0),
+  rockA: C(0x8e9aa8), rockB: C(0x6d7987), rockDeep: C(0x4b5563),
+  iceA: C(0xbfe5f4), iceB: C(0xa9d8ec),
+  slope: [C(0xeaf1f8), C(0xdde6f0), C(0xd0dbe8)], slopeRock: C(0x7c8794),
+  wood: [C(0xa86f3b), C(0x96622f), C(0xb98048)], seam: C(0x4a2e17),
+  beam: C(0x6a4322), post: C(0x5a381c),
 };
 
 const rand = (a, b) => {
@@ -46,6 +58,12 @@ const rand = (a, b) => {
   return v - Math.floor(v);
 };
 
+// ── World shape (visual) ─────────────────────────────────────────────────
+// The car drives on terrainHeight(); an endless boardwalk sits just above
+// it on posts. The snow below is 1.3–2.2 m down, and in a gorge much deeper.
+const deckHeight = (x) => terrainHeight(x) + 0.02;
+const clearance = (x) => 1.3 + 0.9 * (0.5 + 0.5 * Math.sin(x * 0.045 + 1.7));
+const groundVis = (x) => terrainHeight(x) - clearance(x) - bridgeDepth(x);
 // ── Mesh builders ────────────────────────────────────────────────────────
 function pushQuad(pos, col, a, b, c, d, color) {
   // a,b,c,d: [x,y,z] counter-clockwise as seen from the visible side.
@@ -53,108 +71,202 @@ function pushQuad(pos, col, a, b, c, d, color) {
   for (let i = 0; i < 6; i++) col.push(color.r, color.g, color.b);
 }
 
+// Axis-aligned box without its bottom face.
+function pushBox(pos, col, x0, x1, y0, y1, z0, z1, color) {
+  const q = (a, b, c, d) => pushQuad(pos, col, a, b, c, d, color);
+  q([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]); // front
+  q([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]); // back
+  q([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]); // top
+  q([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]); // right
+  q([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]); // left
+}
+
 function buildTerrainChunk(i, mats) {
-  const group = new THREE.Group();
   const x0 = i * CHUNK;
   const pos = [], col = [];
-  const cGrassA = new THREE.Color(COLORS.grassA), cGrassB = new THREE.Color(COLORS.grassB);
-  const cLip = new THREE.Color(COLORS.grassLip);
-  const cTop = new THREE.Color(COLORS.dirtTop), cMid = new THREE.Color(COLORS.dirtMid);
-  const cDeep = new THREE.Color(COLORS.dirtDeep);
+  const quad = (a, b, c, d, color) => pushQuad(pos, col, a, b, c, d, color);
 
   for (let x = x0; x < x0 + CHUNK - 1e-6; x += STEP) {
     const xa = x, xb = x + STEP;
-    const ha = terrainHeight(xa), hb = terrainHeight(xb);
-    // Grass top, in 4 m stripes so speed reads at a glance.
-    const g = Math.floor(xa / 4) % 2 === 0 ? cGrassA : cGrassB;
-    pushQuad(pos, col, [xa, ha, ROAD_Z], [xb, hb, ROAD_Z], [xb, hb, -ROAD_Z], [xa, ha, -ROAD_Z], g);
-    // Front cliff face: grass lip, then dirt layers.
-    pushQuad(pos, col, [xa, ha - 0.4, ROAD_Z], [xb, hb - 0.4, ROAD_Z], [xb, hb, ROAD_Z], [xa, ha, ROAD_Z], cLip);
-    pushQuad(pos, col, [xa, ha - 3.5, ROAD_Z], [xb, hb - 3.5, ROAD_Z], [xb, hb - 0.4, ROAD_Z], [xa, ha - 0.4, ROAD_Z], cTop);
-    pushQuad(pos, col, [xa, ha - 12, ROAD_Z], [xb, hb - 12, ROAD_Z], [xb, hb - 3.5, ROAD_Z], [xa, ha - 3.5, ROAD_Z], cMid);
-    pushQuad(pos, col, [xa, ha - 60, ROAD_Z], [xb, hb - 60, ROAD_Z], [xb, hb - 12, ROAD_Z], [xa, ha - 12, ROAD_Z], cDeep);
+    const ga = groundVis(xa), gb = groundVis(xb);
+
+    // Track top: snow in 4 m stripes (so speed reads), or gorge ice.
+    const frozen = bridgeDepth(xa) > 2.5 && bridgeDepth(xb) > 2.5;
+    const top = frozen
+      ? (rand(Math.floor(xa / 1.5), 3) > 0.5 ? PAL.iceA : PAL.iceB)
+      : Math.floor(xa / 4) % 2 === 0 ? PAL.snowA : PAL.snowB;
+    quad([xa, ga, ROAD_Z], [xb, gb, ROAD_Z], [xb, gb, -ROAD_Z], [xa, ga, -ROAD_Z], top);
+
+    // Snow field sloping gently down in front of the boardwalk, then a
+    // rock cliff face toward the camera.
+    const fa = ga - 1.2, fb = gb - 1.2;
+    quad([xa, fa, FRONT_Z], [xb, fb, FRONT_Z], [xb, gb, ROAD_Z], [xa, ga, ROAD_Z], Math.floor(xa / 4) % 2 === 0 ? PAL.slope[1] : PAL.slope[2]);
+    quad([xa, fa - 0.35, FRONT_Z], [xb, fb - 0.35, FRONT_Z], [xb, fb, FRONT_Z], [xa, fa, FRONT_Z], PAL.snowLip);
+    quad([xa, fa - 4, FRONT_Z], [xb, fb - 4, FRONT_Z], [xb, fb - 0.35, FRONT_Z], [xa, fa - 0.35, FRONT_Z], PAL.rockA);
+    quad([xa, fa - 14, FRONT_Z], [xb, fb - 14, FRONT_Z], [xb, fb - 4, FRONT_Z], [xa, fa - 4, FRONT_Z], PAL.rockB);
+    quad([xa, fa - 60, FRONT_Z], [xb, fb - 60, FRONT_Z], [xb, fb - 14, FRONT_Z], [xa, fa - 14, FRONT_Z], PAL.rockDeep);
+
+    // A short snow ledge behind the boardwalk; past it is the panorama.
+    quad([xa, ga, -ROAD_Z], [xb, gb, -ROAD_Z], [xb, gb - 0.5, BACK_Z], [xa, ga - 0.5, BACK_Z], PAL.slope[1]);
+
+    // Boardwalk deck: one plank per step, a dark seam between planks,
+    // a thick edge beam and low curbs on both sides.
+    {
+      const ha = deckHeight(xa), hb = deckHeight(xb);
+      const sx = xb - 0.07;
+      const hs = ha + (hb - ha) * ((sx - xa) / STEP);
+      const plank = PAL.wood[Math.floor(rand(Math.floor(xa / STEP), 11) * 3)];
+      quad([xa, ha, ROAD_Z], [sx, hs, ROAD_Z], [sx, hs, -ROAD_Z], [xa, ha, -ROAD_Z], plank);
+      quad([sx, hs, ROAD_Z], [xb, hb, ROAD_Z], [xb, hb, -ROAD_Z], [sx, hs, -ROAD_Z], PAL.seam);
+      quad([xa, ha - DECK_T, ROAD_Z], [xb, hb - DECK_T, ROAD_Z], [xb, hb, ROAD_Z], [xa, ha, ROAD_Z], PAL.beam);
+      quad([xa, ha - DECK_T, -ROAD_Z], [xb, hb - DECK_T, -ROAD_Z], [xb, hb - DECK_T, ROAD_Z], [xa, ha - DECK_T, ROAD_Z], PAL.post);
+      for (const zf of [ROAD_Z, -ROAD_Z + 0.16]) {
+        const zb = zf - 0.16;
+        quad([xa, ha + 0.16, zf], [xb, hb + 0.16, zf], [xb, hb + 0.16, zb], [xa, ha + 0.16, zb], PAL.beam);
+        quad([xa, ha, zf], [xb, hb, zf], [xb, hb + 0.16, zf], [xa, ha + 0.16, zf], PAL.post);
+      }
+    }
   }
+
+  // Posts every 3 m down to the snow, with diagonal braces where tall.
+  for (let px = Math.ceil(x0 / 3) * 3; px < x0 + CHUNK; px += 3) {
+    const top = deckHeight(px) - DECK_T, bot = groundVis(px) - 0.4;
+    pushBox(pos, col, px - 0.13, px + 0.13, bot, top, ROAD_Z - 0.32, ROAD_Z - 0.08, PAL.post);
+    pushBox(pos, col, px - 0.13, px + 0.13, bot, top, -ROAD_Z + 0.08, -ROAD_Z + 0.32, PAL.post);
+    if (bridgeDepth(px) > 1.5 && bridgeDepth(px + 3) > 1.5) {
+      const y0 = top - 0.2;
+      const y1 = Math.max(groundVis(px + 3) + 0.3, deckHeight(px + 3) - DECK_T - 2.4);
+      const z = ROAD_Z - 0.06;
+      quad([px, y0 - 0.22, z], [px + 3, y1 - 0.22, z], [px + 3, y1, z], [px, y0, z], PAL.beam);
+    }
+  }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
+  const group = new THREE.Group();
   group.add(new THREE.Mesh(geo, mats.terrain));
-
-  // Background hills: a softer, taller layer far behind the road.
-  const bpos = [], bcol = [];
-  const cB = new THREE.Color(COLORS.backHill), cBD = new THREE.Color(COLORS.backHillDeep);
-  const bh = (x) => terrainHeight(x) * 0.6 + 6 + 5 * Math.sin(x * 0.021 + 2) + 3 * Math.sin(x * 0.057);
-  for (let x = x0; x < x0 + CHUNK - 1e-6; x += 2) {
-    const ha = bh(x), hb = bh(x + 2);
-    pushQuad(bpos, bcol, [x, ha - 70, BACK_Z], [x + 2, hb - 70, BACK_Z], [x + 2, hb, BACK_Z], [x, ha, BACK_Z], cBD);
-    pushQuad(bpos, bcol, [x, ha, BACK_Z], [x + 2, hb, BACK_Z], [x + 2, hb, BACK_Z - 8], [x, ha, BACK_Z - 8], cB);
-  }
-  const bgeo = new THREE.BufferGeometry();
-  bgeo.setAttribute('position', new THREE.Float32BufferAttribute(bpos, 3));
-  bgeo.setAttribute('color', new THREE.Float32BufferAttribute(bcol, 3));
-  bgeo.computeVertexNormals();
-  group.add(new THREE.Mesh(bgeo, mats.terrain));
-
-  // Trees along the back edge of the road.
-  const n = 2 + Math.floor(rand(i, 1) * 4);
-  for (let k = 0; k < n; k++) {
-    const tx = x0 + rand(i, k + 2) * CHUNK;
-    const s = 0.8 + rand(i, k + 9) * 0.7;
-    const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(mats.trunkGeo, mats.trunk);
-    trunk.position.y = 0.6 * s;
-    trunk.scale.setScalar(s);
-    const top = new THREE.Mesh(mats.leavesGeo, mats.leaves);
-    top.position.y = 2.1 * s;
-    top.scale.setScalar(s);
-    tree.add(trunk, top);
-    tree.position.set(tx, terrainHeight(tx) - 0.1, -ROAD_Z + 0.6 + rand(i, k + 5) * 0.4);
-    group.add(tree);
-  }
-
-  return { group, geos: [geo, bgeo] };
+  return { group, geos: [geo] };
 }
 
+// The red off-road jeep from the start screen, in 3D: glossy red body
+// with flared fenders, open top with two black seats, black roll cage with
+// a light bar and two round roof lamps, black bull-bar bumper, blue-white
+// round headlights and big black lugged tyres. Front is +x.
 function buildCar(mats) {
   const car = new THREE.Group();
-  const box = (w, h, d, mat, x, y, z = 0) => {
+  // Body parts sit in their own group, lifted above the axles like a
+  // lifted off-roader, so more of the big tyres shows.
+  const body = new THREE.Group();
+  body.position.y = 0.14;
+  car.add(body);
+  const box = (w, h, d, mat, x, y, z = 0, rz = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
-    car.add(m);
+    m.rotation.z = rz;
+    body.add(m);
     return m;
   };
-  // Body: tub, raised hood, bumpers.
-  box(3.5, 0.5, 1.9, mats.body, 0, 0.05);
-  box(1.3, 0.32, 1.8, mats.body, 1.05, 0.45);
-  box(0.25, 0.32, 2.0, mats.dark, 1.85, -0.05);
-  box(0.25, 0.32, 2.0, mats.dark, -1.85, -0.05);
-  box(3.2, 0.12, 1.92, mats.bodyDark, 0, -0.22);
-  // Headlights and tail lights.
-  box(0.06, 0.16, 0.3, mats.light, 1.72, 0.46, 0.6);
-  box(0.06, 0.16, 0.3, mats.light, 1.72, 0.46, -0.6);
-  box(0.06, 0.14, 0.25, mats.tail, -1.76, 0.18, 0.7);
-  box(0.06, 0.14, 0.25, mats.tail, -1.76, 0.18, -0.7);
-  // Seat and driver.
-  box(0.55, 0.5, 0.9, mats.dark, -0.75, 0.52);
-  box(0.5, 0.6, 0.55, mats.shirt, -0.35, 0.62);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10), mats.helmet);
-  head.position.set(-0.3, 1.02, 0);
-  car.add(head);
-  box(0.1, 0.12, 0.34, mats.dark, -0.08, 1.02);
-  // Roll cage.
-  for (const z of [0.88, -0.88]) {
-    box(0.09, 1.0, 0.09, mats.cage, -1.05, 0.78, z);
-    const front = box(0.09, 0.95, 0.09, mats.cage, 0.35, 0.78, z);
-    front.rotation.z = -0.25;
-    box(1.55, 0.09, 0.09, mats.cage, -0.4, 1.27, z);
-  }
-  box(0.09, 0.09, 1.85, mats.cage, -1.05, 1.27);
-  box(0.09, 0.09, 1.85, mats.cage, 0.25, 1.27);
-  // Windshield frame.
-  const glass = box(0.05, 0.5, 1.6, mats.glass, 0.5, 0.82);
-  glass.rotation.z = -0.25;
+  // Tube between two points (roll cage, bull bar), lying in one z plane.
+  const tube = (x1, y1, x2, y2, z, r = 0.06, mat = mats.cage) => {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+    m.position.set((x1 + x2) / 2, (y1 + y2) / 2, z);
+    m.rotation.z = Math.atan2(y2 - y1, x2 - x1) - Math.PI / 2;
+    body.add(m);
+    return m;
+  };
+  const crossBar = (x, y, half, r = 0.06) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, half * 2, 8), mats.cage);
+    m.rotation.x = Math.PI / 2;
+    m.position.set(x, y, 0);
+    body.add(m);
+  };
 
-  // Four wheels: one pair per axle, at both sides of the car.
+  // Body tub and black rocker skirt.
+  box(3.5, 0.56, 1.9, mats.body, -0.05, 0.12);
+  box(3.3, 0.14, 1.96, mats.cage, 0, -0.2);
+  // Hood, slightly raised, with a black scoop and a vent strip.
+  box(1.25, 0.3, 1.84, mats.body, 1.1, 0.5, 0, -0.04);
+  box(0.6, 0.06, 0.7, mats.cage, 1.05, 0.68);
+  // Flared fenders over both axles, with black trim at the edges.
+  for (const x of [-1.3, 1.3]) {
+    box(1.2, 0.2, 2.42, mats.body, x, 0.44);
+    box(1.3, 0.07, 2.46, mats.bodyDark, x, 0.33);
+  }
+  // Front: black grille with bars, round headlights, bumper and bull bar.
+  box(0.08, 0.42, 1.5, mats.cage, 1.76, 0.28);
+  for (const y of [0.18, 0.28, 0.38]) box(0.04, 0.035, 1.3, mats.grilleBar, 1.81, y);
+  for (const z of [0.58, -0.58]) {
+    const ring = new THREE.Mesh(mats.lampGeo, mats.cage);
+    ring.rotation.z = Math.PI / 2;
+    ring.position.set(1.79, 0.3, z);
+    body.add(ring);
+    const lens = new THREE.Mesh(mats.lensGeo, mats.light);
+    lens.rotation.z = Math.PI / 2;
+    lens.position.set(1.82, 0.3, z);
+    body.add(lens);
+    box(0.05, 0.08, 0.2, mats.amber, 1.95, -0.04, z * 1.45);   // turn signals
+  }
+  box(0.32, 0.26, 2.12, mats.cage, 1.9, -0.1);
+  for (const z of [0.55, -0.55]) tube(2.0, -0.02, 2.02, 0.28, z, 0.05);
+  {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 8), mats.cage);
+    m.rotation.x = Math.PI / 2; m.position.set(2.02, 0.3, 0); body.add(m);
+  }
+  box(0.04, 0.12, 0.5, mats.plate, 2.07, -0.1);
+  // Rear: tail lights and black bumper.
+  box(0.22, 0.22, 2.04, mats.cage, -1.88, -0.1);
+  for (const z of [0.72, -0.72]) box(0.05, 0.18, 0.22, mats.tail, -1.82, 0.28, z);
+
+  // Open cabin: dark floor, two black bucket seats, steering wheel.
+  box(1.9, 0.05, 1.7, mats.seat, -0.35, 0.4);
+  for (const z of [0.42, -0.42]) {
+    box(0.55, 0.14, 0.6, mats.seat, -0.35, 0.5, z);
+    box(0.16, 0.66, 0.6, mats.seat, -0.68, 0.82, z, 0.12);
+    box(0.14, 0.18, 0.4, mats.seat, -0.74, 1.22, z, 0.12);      // headrest
+  }
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 6, 14), mats.cage);
+  wheel.position.set(0.25, 0.78, 0.42);
+  wheel.rotation.y = Math.PI / 2;
+  wheel.rotation.x = 0.5;
+  body.add(wheel);
+  // Side door tubes.
+  for (const z of [0.98, -0.98]) {
+    tube(-0.3, 0.5, -0.3, 0.72, z, 0.05);
+    tube(-0.3, 0.72, 0.4, 0.72, z, 0.05);
+    tube(0.4, 0.72, 0.5, 0.45, z, 0.05);
+    box(0.08, 0.14, 0.2, mats.cage, 0.55, 0.92, z * 1.08);     // mirrors
+    tube(0.55, 0.85, 0.5, 0.5, z * 1.04, 0.025);
+  }
+
+  // Roll cage: rear hoop, windscreen posts, side rails and cross bars.
+  for (const z of [0.86, -0.86]) {
+    tube(-1.05, 0.4, -1.05, 1.45, z);
+    tube(0.55, 0.62, 0.3, 1.32, z);
+    tube(-1.05, 1.45, 0.3, 1.32, z);
+    tube(-1.05, 0.95, -1.75, 0.42, z, 0.05);                   // rear braces
+  }
+  crossBar(-1.05, 1.45, 0.86);
+  crossBar(0.3, 1.32, 0.86);
+  crossBar(-1.05, 0.95, 0.86);
+  // Light bar and two round roof lamps.
+  box(0.16, 0.16, 1.3, mats.cage, -1.0, 1.58);
+  box(0.02, 0.08, 0.9, mats.plate, -0.91, 1.58);
+  for (const z of [0.38, -0.38]) {
+    const can = new THREE.Mesh(mats.roofLampGeo, mats.cage);
+    can.rotation.z = Math.PI / 2;
+    can.position.set(-0.95, 1.86, z);
+    body.add(can);
+    const face = new THREE.Mesh(mats.roofLensGeo, mats.light);
+    face.rotation.z = Math.PI / 2;
+    face.position.set(-0.86, 1.86, z);
+    body.add(face);
+    box(0.08, 0.12, 0.06, mats.cage, -0.98, 1.7, z);
+  }
+
+  // Four wheels: chunky black tyres with lugs and black rims.
   const wheels = [];
   for (let a = 0; a < 2; a++) {
     const pair = [];
@@ -164,10 +276,23 @@ function buildCar(mats) {
       tire.rotation.x = Math.PI / 2;
       const rim = new THREE.Mesh(mats.rimGeo, mats.rim);
       rim.rotation.x = Math.PI / 2;
-      const spoke1 = new THREE.Mesh(mats.spokeGeo, mats.hub);
-      const spoke2 = new THREE.Mesh(mats.spokeGeo, mats.hub);
-      spoke2.rotation.z = Math.PI / 2;
-      w.add(tire, rim, spoke1, spoke2);
+      const hub = new THREE.Mesh(mats.hubGeo, mats.hub);
+      hub.rotation.x = Math.PI / 2;
+      w.add(tire, rim, hub);
+      for (let k = 0; k < 12; k++) {
+        const ang = (k / 12) * Math.PI * 2;
+        const lug = new THREE.Mesh(mats.lugGeo, mats.tire);
+        lug.position.set(Math.cos(ang) * 0.47, Math.sin(ang) * 0.47, (k % 2 ? 0.07 : -0.07));
+        lug.rotation.z = ang;
+        w.add(lug);
+      }
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2;
+        const bolt = new THREE.Mesh(mats.boltGeo, mats.hub);
+        bolt.rotation.x = Math.PI / 2;
+        bolt.position.set(Math.cos(ang) * 0.15, Math.sin(ang) * 0.15, z > 0 ? 0.24 : -0.24);
+        w.add(bolt);
+      }
       w.position.z = z;
       car.add(w);
       pair.push(w);
@@ -181,77 +306,157 @@ function createMaterials() {
   const lam = (color, extra = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
   return {
     terrain: new THREE.MeshLambertMaterial({ vertexColors: true }),
-    body: lam(COLORS.body), bodyDark: lam(COLORS.bodyDark), dark: lam(0x262626),
-    cage: lam(COLORS.cage), light: lam(0xfff6b0, { emissive: 0x887722 }), tail: lam(0xff2222, { emissive: 0x550000 }),
-    shirt: lam(0x2f6fdc), helmet: lam(0xffd23f), glass: lam(0x9fe0ff, { transparent: true, opacity: 0.45 }),
-    tire: lam(0x1d1d1d), rim: lam(0xd8d8d8), hub: lam(0x777777),
-    tireGeo: new THREE.CylinderGeometry(0.45, 0.45, 0.42, 22),
-    rimGeo: new THREE.CylinderGeometry(0.26, 0.26, 0.44, 12),
-    spokeGeo: new THREE.BoxGeometry(0.5, 0.09, 0.46),
-    trunk: lam(0x7a4a24), leaves: lam(0x2f8a3a),
-    trunkGeo: new THREE.CylinderGeometry(0.16, 0.22, 1.2, 6),
-    leavesGeo: new THREE.ConeGeometry(1.1, 2.6, 7),
-    coin: lam(0xffc61a, { emissive: 0x6a4a00 }),
-    coinGeo: new THREE.CylinderGeometry(0.42, 0.42, 0.1, 18),
+    body: new THREE.MeshPhongMaterial({ color: COLORS.body, shininess: 70, specular: 0x555555 }),
+    bodyDark: lam(COLORS.bodyDark), dark: lam(0x262626),
+    cage: new THREE.MeshPhongMaterial({ color: 0x1b1b1d, shininess: 40, specular: 0x333333 }),
+    seat: new THREE.MeshPhongMaterial({ color: 0x151515, shininess: 25, specular: 0x222222 }),
+    grilleBar: lam(0x3a3a3e), plate: lam(0xe8e8e8), amber: lam(0xff9a1f, { emissive: 0x6a3000 }),
+    lensGeo: new THREE.CylinderGeometry(0.13, 0.13, 0.04, 16),
+    roofLampGeo: new THREE.CylinderGeometry(0.2, 0.2, 0.16, 16),
+    roofLensGeo: new THREE.CylinderGeometry(0.16, 0.16, 0.03, 16),
+    hubGeo: new THREE.CylinderGeometry(0.1, 0.1, 0.5, 10),
+    lugGeo: new THREE.BoxGeometry(0.1, 0.08, 0.2),
+    boltGeo: new THREE.CylinderGeometry(0.03, 0.03, 0.04, 6),
+    lampGeo: new THREE.CylinderGeometry(0.17, 0.17, 0.06, 16),
+    light: lam(0xd8ecff, { emissive: 0x3a6cff }), tail: lam(0xff2222, { emissive: 0x550000 }),
+    tire: lam(0x1a1a1a), rim: lam(0x2c2c2f), hub: lam(0x55585e),
+    tireGeo: new THREE.CylinderGeometry(0.46, 0.46, 0.46, 24),
+    rimGeo: new THREE.CylinderGeometry(0.27, 0.27, 0.48, 14),
+    // Coins: a disc with assets/coin_face.jpg on both faces and a gold rim.
+    // Solid (no transparency), so it draws the same on every GPU.
+    coinTex: new TextureLoader().load(require('../assets/coin_face.jpg')),
+    coinFaceGeo: new THREE.CircleGeometry(0.48, 28),
+    coinRimGeo: new THREE.CylinderGeometry(0.48, 0.48, 0.1, 28, 1, true),
+    coinRim: lam(0xd98a1c, { emissive: 0x5a3500 }),
     can: lam(0xe02626), canCap: lam(0xffd23f),
     canGeo: new THREE.BoxGeometry(0.75, 0.95, 0.45), capGeo: new THREE.CylinderGeometry(0.1, 0.1, 0.22, 8),
-    dust: lam(0xc49a6c), dustGeo: new THREE.BoxGeometry(0.28, 0.28, 0.28),
-    mountain: lam(0x7aa7c7), snow: lam(0xffffff), cloud: lam(0xffffff),
+    dust: lam(0xf2f7fc), dustGeo: new THREE.BoxGeometry(0.28, 0.28, 0.28),
     flag: new THREE.MeshLambertMaterial({ color: 0xff3355, side: THREE.DoubleSide }),
   };
 }
 
 // ── UI bits ──────────────────────────────────────────────────────────────
-function Pedal({ label, pressed, color, side }) {
+// Wooden progress bar (fuel): a brown plank with flared ends, a dark
+// inner groove and a glossy orange-yellow fill. The fill
+// turns red when the tank is nearly empty.
+const CAP_PATH = 'M16 4 L9 4 Q5 0 1 1.5 Q5 8 4 15 Q5 22 1 28.5 Q5 30 9 26 L16 26 Z';
+function WoodCap({ right }) {
   return (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.pedal, side === 'left' ? { left: 18 } : { right: 18 },
-        pressed && { transform: [{ scale: 0.92 }, { translateY: 4 }] },
-      ]}
-    >
-      <View style={[styles.pedalFace, { borderColor: color }, pressed && { backgroundColor: '#1a1a1a' }]}>
-        {[0, 1, 2, 3].map((i) => <View key={i} style={styles.pedalRidge} />)}
-        <Text style={[styles.pedalLabel, { color }]}>{label}</Text>
+    <Svg width={16} height={30} viewBox="0 0 16 30" style={[styles.woodCap, right ? { right: 0, transform: [{ scaleX: -1 }] } : { left: 0 }]}>
+      <Path d={CAP_PATH} fill="#7a4420" stroke="#3a1e0c" strokeWidth={2} strokeLinejoin="round" />
+      <Path d="M14 7 L9 7 Q7 5 5 5" stroke="#b07040" strokeWidth={1.4} fill="none" />
+    </Svg>
+  );
+}
+function WoodBar({ frac, low }) {
+  const f = Math.max(0, Math.min(1, frac));
+  return (
+    <View style={styles.woodBar}>
+      <LinearGradient colors={['#a0602e', '#7a4420', '#5c3014']} style={styles.woodBody} />
+      <WoodCap /><WoodCap right />
+      <View style={styles.woodTrack}>
+        <LinearGradient
+          colors={low ? ['#ff8a7a', '#ff3b30', '#b71c12'] : ['#ffe680', '#ffb81f', '#e07800']}
+          style={[styles.woodFill, { width: `${f * 100}%` }]}
+        >
+          <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+            <Rect x={2} y={1} width="98%" height={3} rx={1.5} fill="#fff" opacity={0.35} />
+          </Svg>
+        </LinearGradient>
       </View>
     </View>
   );
 }
 
-function Coin({ size = 18 }) {
+// Steel foot pedal: brushed-metal plate with rubber grip grooves, the
+// label stamped into the bottom, and the pedal arm below. Pressing it
+// tilts the plate back and pushes it down, like a real pedal.
+function Pedal({ label, pressed, side }) {
+  const left = side === 'left';
   return (
-    <View style={{
-      width: size, height: size, borderRadius: size / 2, backgroundColor: '#FFC61A',
-      borderWidth: 2, borderColor: '#C98A00', marginRight: 6,
-    }} />
+    <View
+      pointerEvents="none"
+      style={[styles.pedal, left ? { left: 20 } : { right: 20 }]}
+    >
+      <View style={[styles.pedalTilt, pressed && styles.pedalTiltOn]}>
+        <View style={styles.pedalShadow} />
+        <LinearGradient
+          colors={pressed ? ['#a9adb2', '#7d8288', '#9a9fa5'] : ['#f1f3f5', '#b9bec4', '#dfe2e6']}
+          locations={[0, 0.55, 1]}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+          style={styles.pedalPlate}
+        >
+          <View style={styles.pedalBevel} />
+          <View style={styles.pedalGrip}>
+            {[0, 1, 2].map((row) => (
+              <View key={row} style={styles.pedalGripRow}>
+                {[0, 1].map((k) => (
+                  <View key={k} style={styles.pedalSlot}>
+                    <View style={styles.pedalSlotShine} />
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+          <Text style={styles.pedalLabel}>{label}</Text>
+          {[[6, 6], [6, null], [null, 6], [null, null]].map(([l, t], k) => (
+            <View
+              key={k}
+              style={[styles.pedalScrew, l != null ? { left: l } : { right: 6 }, t != null ? { top: t } : { bottom: 6 }]}
+            />
+          ))}
+        </LinearGradient>
+      </View>
+      <LinearGradient colors={['#6b7077', '#c4c8cd', '#6b7077']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.pedalArm} />
+    </View>
   );
 }
 
-function BigButton({ label, color = '#3BB54A', base = '#23802F', onPress, small }) {
-  return (
-    <Pressable onPress={onPress} hitSlop={4}>
-      {({ pressed }) => (
-        <View style={{ backgroundColor: base, borderRadius: 18, paddingBottom: pressed ? 2 : 6, marginTop: pressed ? 4 : 0 }}>
-          <View style={[styles.bigBtn, small && styles.bigBtnSmall, { backgroundColor: color }]}>
-            <Text style={[styles.bigBtnText, small && { fontSize: 18 }]}>{label}</Text>
-          </View>
-        </View>
-      )}
-    </Pressable>
-  );
+const fmtTime = (sec) => {
+  const cs = Math.floor(sec * 100);
+  const m = Math.floor(cs / 6000), s = Math.floor(cs / 100) % 60, c = cs % 100;
+  return `${m}:${s < 10 ? '0' : ''}${s}.${c < 10 ? '0' : ''}${c}`;
+};
+
+const COIN_IMG = require('../assets/coin.png');
+
+function Coin({ size = 18 }) {
+  return <Image source={COIN_IMG} style={{ width: size + 4, height: size + 4, marginRight: 6 }} />;
 }
 
 // ── Screen ───────────────────────────────────────────────────────────────
-export default function HillClimbScreen({ onBack }) {
+export default function HillClimbScreen({ onBack, onPlayingChange }) {
   const insets = useSafeAreaInsets();
   const [phase, setPhase] = useState('garage'); // garage | playing | over
-  const [hud, setHud] = useState({ dist: 0, coins: 0, fuel: 1, speed: 0, air: 0 });
+  // The garage (start screen) and the result card are upright like the
+  // rest of the app; only the run itself is sideways. START / play again
+  // turn the phone sideways, the end of a run turns it upright again.
+  const { width: winW, height: winH } = useWindowDimensions();
+  const landscape = winW > winH;
+  const wantLandscape = phase === 'playing';
+  const winWRef = useRef(winW);
+  winWRef.current = winW;
+  useEffect(() => {
+    ScreenOrientation.lockAsync(wantLandscape
+      ? ScreenOrientation.OrientationLock.LANDSCAPE
+      : ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+  }, [wantLandscape]);
+  useEffect(() => () => {
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+  }, []);
+  // No banner ad on the driving screen (gas / brake); it comes back on the
+  // start and result screens.
+  useEffect(() => { onPlayingChange?.(wantLandscape); }, [wantLandscape]);
+  useEffect(() => () => onPlayingChange?.(false), []);
+  const [hud, setHud] = useState({ dist: 0, coins: 0, fuel: 1, speed: 0, air: 0, time: 0 });
   const [pedals, setPedals] = useState({ gas: false, brake: false });
   const [bank, setBank] = useState(0);
   const [best, setBest] = useState(0);
   const [upgrades, setUpgrades] = useState({});
   const [result, setResult] = useState(null);
+  const [profile, setProfile] = useState(DEFAULT_PROFILE);
+  const [sfxOn, setSfxOn] = useState(isSfxEnabled());
+  const profileRef = useRef(DEFAULT_PROFILE);
 
   const phaseRef = useRef('garage');
   const inputRef = useRef({ gas: false, brake: false });
@@ -268,7 +473,12 @@ export default function HillClimbScreen({ onBack }) {
       loadNumber(STORAGE_KEYS.HILLCLIMB_BEST, 0),
       loadNumber(STORAGE_KEYS.HILLCLIMB_COINS, 0),
       loadJSON(STORAGE_KEYS.HILLCLIMB_UPGRADES, {}),
-    ]).then(([b, c, u]) => {
+      loadJSON(STORAGE_KEYS.HILLCLIMB_PROFILE, null),
+    ]).then(([b, c, u, pr]) => {
+      const prof = { ...DEFAULT_PROFILE, ...(pr || {}), daily: { ...DEFAULT_PROFILE.daily, ...(pr?.daily || {}) }, stats: { ...DEFAULT_PROFILE.stats, ...(pr?.stats || {}) } };
+      if (prof.paint === 'blue' && prof.owned.length === 1 && prof.owned[0] === 'blue') { prof.paint = 'red'; prof.owned = ['red']; }
+      profileRef.current = prof; setProfile(prof);
+      sceneRef.current?.setPaint?.(prof.paint);
       bestRef.current = b; setBest(b);
       bankRef.current = c; setBank(c);
       upgradesRef.current = u || {}; setUpgrades(u || {});
@@ -278,13 +488,37 @@ export default function HillClimbScreen({ onBack }) {
 
   const setPhaseBoth = (p) => { phaseRef.current = p; setPhase(p); };
 
+  const saveProfile = (next) => {
+    profileRef.current = next; setProfile(next);
+    saveJSON(STORAGE_KEYS.HILLCLIMB_PROFILE, next);
+  };
+  const addCoins = (n) => {
+    bankRef.current += n; setBank(bankRef.current);
+    saveNumber(STORAGE_KEYS.HILLCLIMB_COINS, bankRef.current);
+  };
+  const buyPaint = (id) => {
+    const paint = PAINTS.find((x) => x.id === id);
+    if (!paint || bankRef.current < paint.cost) { playLocked(); return; }
+    addCoins(-paint.cost);
+    const pr = profileRef.current;
+    saveProfile({ ...pr, owned: [...pr.owned, id], paint: id });
+    sceneRef.current?.setPaint?.(id);
+    playMatch();
+  };
+  const selectPaint = (id) => {
+    playTap();
+    saveProfile({ ...profileRef.current, paint: id });
+    sceneRef.current?.setPaint?.(id);
+  };
+  const toggleSfx = () => { const on = !isSfxEnabled(); setSfxEnabled(on); setSfxOn(on); playTap(); };
+
   // Fresh car and pickups; keeps the terrain meshes (the track never changes).
   const resetWorld = useCallback(() => {
     const S = sceneRef.current;
     gameRef.current = {
       car: createCar(upgradesRef.current),
       maxX: START_X, coins: 0, collected: new Set(), cansTaken: new Set(),
-      stoppedFor: 0, endTimer: -1, reason: null, flips: 0, lastAngle: 0,
+      stoppedFor: 0, endTimer: -1, reason: null, flips: 0, lastAngle: 0, time: 0,
     };
     if (S) {
       S.chunks.forEach((c) => {
@@ -294,7 +528,7 @@ export default function HillClimbScreen({ onBack }) {
       S.camPos = null;
       const bx = bestRef.current + START_X;
       S.flag.visible = bestRef.current > 20;
-      S.flag.position.set(bx, terrainHeight(bx), -1.6);
+      S.flag.position.set(bx, deckHeight(bx), -1.25);
     }
   }, []);
 
@@ -307,6 +541,16 @@ export default function HillClimbScreen({ onBack }) {
     bankRef.current += g.coins; setBank(bankRef.current);
     saveNumber(STORAGE_KEYS.HILLCLIMB_COINS, bankRef.current);
     setResult({ reason, dist, coins: g.coins, newBest });
+    {
+      const pr = profileRef.current;
+      const next = {
+        ...pr,
+        xp: pr.xp + Math.floor(dist / 20) + (dist > 0 ? 1 : 0),
+        stats: { runs: pr.stats.runs + 1, totalDist: pr.stats.totalDist + dist, totalCoins: pr.stats.totalCoins + g.coins },
+      };
+      profileRef.current = next; setProfile(next);
+      saveJSON(STORAGE_KEYS.HILLCLIMB_PROFILE, next);
+    }
     noteLevelComplete();
     touchesRef.current = {};
     inputRef.current = { gas: false, brake: false };
@@ -318,7 +562,7 @@ export default function HillClimbScreen({ onBack }) {
   const startRun = () => {
     runAfterLevelAd(() => {
       resetWorld();
-      setHud({ dist: 0, coins: 0, fuel: 1, speed: 0, air: 0 });
+      setHud({ dist: 0, coins: 0, fuel: 1, speed: 0, air: 0, time: 0 });
       setPhaseBoth('playing');
     });
   };
@@ -349,7 +593,7 @@ export default function HillClimbScreen({ onBack }) {
     const t = touchesRef.current;
     for (const touch of e.nativeEvent.changedTouches || []) {
       if (ended) delete t[touch.identifier];
-      else t[touch.identifier] = touch.pageX > SW / 2 ? 'gas' : 'brake';
+      else t[touch.identifier] = touch.pageX > winWRef.current / 2 ? 'gas' : 'brake';
     }
     const vals = Object.values(t);
     const next = { gas: vals.includes('gas'), brake: vals.includes('brake') };
@@ -363,67 +607,66 @@ export default function HillClimbScreen({ onBack }) {
 
   // ── three.js world ─────────────────────────────────────────────────────
   const onContextCreate = useCallback((gl) => {
+    // A new view is made each time the screen turns: stop the old one first.
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    sceneRef.current?.dispose?.();
     const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+    const wide = W > H;
+    const CAM_D = wide ? 12 : 19;                    // closer in landscape
     const renderer = new Renderer({ gl });
     renderer.setSize(W, H);
-    renderer.setClearColor(COLORS.sky, 1);
+    renderer.setClearColor(FOG, 1);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(COLORS.sky, 60, 300);
+    scene.fog = new THREE.Fog(FOG, 45, 230);       // mountain mist
     const camera = new THREE.PerspectiveCamera(52, W / H, 0.1, 420);
     scene.add(camera);
 
-    // Sky gradient on a big plane parented to the camera.
-    {
-      const geo = new THREE.PlaneGeometry(900, 500, 1, 1);
-      const top = new THREE.Color(0x4aa8f0), bot = new THREE.Color(0xd8f2ff);
-      geo.setAttribute('color', new THREE.Float32BufferAttribute([
-        top.r, top.g, top.b, top.r, top.g, top.b, bot.r, bot.g, bot.b, bot.r, bot.g, bot.b,
-      ], 3));
-      const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, depthWrite: false }));
-      sky.position.z = -400;
-      sky.renderOrder = -1;
-      camera.add(sky);
-    }
+    // Background: assets/hill_backdrop_strip.jpg fills the view behind the
+    // boardwalk, fixed to the camera. The strip is the two panoramas joined
+    // end to end (canyon, then open snowfield), blended at both joins so it
+    // loops seamlessly. It scrolls as the car drives (about a third of the
+    // boardwalk's speed on screen, so it reads as far away), so it never ends.
+    const BACK_D = 390;
+    const viewH = 2 * BACK_D * Math.tan(THREE.MathUtils.degToRad(26));
+    const viewW = viewH * (W / H);
+    const tileH = viewH * 1.04;
+    const tileW = tileH * (2759 / 720);              // the strip's own aspect
+    const planeW = viewW * 1.04;
+    const backdropTex = new TextureLoader().load(require('../assets/hill_backdrop_strip.jpg'));
+    backdropTex.wrapS = THREE.RepeatWrapping;
+    backdropTex.repeat.set(planeW / tileW, 1);
+    const backdropMat = new THREE.MeshBasicMaterial({ map: backdropTex, fog: false, depthWrite: false });
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(planeW, tileH), backdropMat);
+    backdrop.position.z = -BACK_D;
+    backdrop.renderOrder = -1;
+    camera.add(backdrop);
+    // Screen-heights the boardwalk moves per metre (camera ~13 m away),
+    // turned into picture widths for the background.
+    const SCROLL = 0.35 / (2 * CAM_D * Math.tan(THREE.MathUtils.degToRad(26))) / (tileW / viewH);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x4a6a2a, 0.75));
-    const sun = new THREE.DirectionalLight(0xffffff, 0.75);
-    sun.position.set(-15, 30, 25);
+    scene.add(new THREE.HemisphereLight(0xeef6ff, 0x8090a4, 0.6));
+    const sun = new THREE.DirectionalLight(0xfff4e2, 0.6);
+    sun.position.set(-20, 35, 30);
     scene.add(sun);
 
     const mats = createMaterials();
+    mats.coin = new THREE.MeshBasicMaterial({ map: mats.coinTex });
 
-    // Distant mountains and clouds, recycled as the camera moves.
-    const MOUNT_SPAN = 480;
-    const mountains = [];
-    for (let k = 0; k < 10; k++) {
-      const h = 35 + rand(k, 3) * 30;
-      const r = 30 + rand(k, 4) * 25;
-      const m = new THREE.Group();
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mats.mountain);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.3, h * 0.3, 6), mats.snow);
-      cap.position.y = h * 0.36;
-      m.add(cone, cap);
-      m.userData = { h, ox: k * (MOUNT_SPAN / 10) + rand(k, 6) * 20 };
-      m.position.set(m.userData.ox - 120, 0, -150 - rand(k, 7) * 40);
-      scene.add(m);
-      mountains.push(m);
+    // Falling snow: points that drift down around the camera and wrap.
+    const SNOW_N = 150;               // light flurries; the day is clear
+    const snowArr = new Float32Array(SNOW_N * 3);
+    for (let k = 0; k < SNOW_N; k++) {
+      snowArr[k * 3] = (Math.random() - 0.5) * 90;
+      snowArr[k * 3 + 1] = Math.random() * 44 - 17;
+      snowArr[k * 3 + 2] = -22 + Math.random() * 36;
     }
-    const CLOUD_SPAN = 260;
-    const clouds = [];
-    for (let k = 0; k < 9; k++) {
-      const c = new THREE.Group();
-      for (let p = 0; p < 4; p++) {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(2 + rand(k, p) * 1.8, 8, 6), mats.cloud);
-        s.position.set(p * 2.6 - 4, rand(k, p + 9) * 1.2, 0);
-        s.scale.y = 0.65;
-        c.add(s);
-      }
-      c.userData = { dy: 14 + rand(k, 1) * 14 };
-      c.position.set(k * (CLOUD_SPAN / 9) - 80, 0, -60 - rand(k, 2) * 30);
-      scene.add(c);
-      clouds.push(c);
-    }
+    const snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowArr, 3));
+    const snowMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.2, transparent: true, opacity: 0.75, depthWrite: false });
+    const snowfall = new THREE.Points(snowGeo, snowMat);
+    snowfall.frustumCulled = false;
+    scene.add(snowfall);
 
     // Record flag at the best distance.
     const flag = new THREE.Group();
@@ -438,6 +681,12 @@ export default function HillClimbScreen({ onBack }) {
     }
 
     const { car: carMesh, wheels: wheelMeshes } = buildCar(mats);
+    // Truck paint from the shop: body colour plus a darker trim.
+    const setPaint = (id) => {
+      const p = PAINTS.find((x) => x.id === id) || PAINTS[0];
+      mats.body.color.setHex(p.color);
+      mats.bodyDark.color.setHex(p.color).multiplyScalar(0.7);
+    };
     scene.add(carMesh);
 
     // Dust kicked up by spinning tires.
@@ -454,7 +703,8 @@ export default function HillClimbScreen({ onBack }) {
     const fuelXs = fuelCanXs(20000);
     const chunks = new Map();
 
-    const S = { chunks, flag, camPos: null };
+    const S = { chunks, flag, camPos: null, setPaint };
+    setPaint(profileRef.current.paint);
     sceneRef.current = S;
     resetWorld();
 
@@ -473,8 +723,15 @@ export default function HillClimbScreen({ onBack }) {
         const built = buildTerrainChunk(i, mats);
         const coins = [];
         for (const c of coinsInRange(i * CHUNK, (i + 1) * CHUNK)) {
-          const m = new THREE.Mesh(mats.coinGeo, mats.coin);
-          m.rotation.x = Math.PI / 2;
+          const m = new THREE.Group();
+          const front = new THREE.Mesh(mats.coinFaceGeo, mats.coin);
+          front.position.z = 0.05;
+          const back = new THREE.Mesh(mats.coinFaceGeo, mats.coin);
+          back.position.z = -0.05;
+          back.rotation.y = Math.PI;
+          const rim = new THREE.Mesh(mats.coinRimGeo, mats.coinRim);
+          rim.rotation.x = Math.PI / 2;
+          m.add(front, back, rim);
           m.position.set(c.x, c.y, 0);
           m.userData = c;
           m.visible = !g.collected.has(c.id);
@@ -521,6 +778,7 @@ export default function HillClimbScreen({ onBack }) {
 
       if (playing) {
         g.maxX = Math.max(g.maxX, car.x);
+        if (g.endTimer < 0) g.time += dt;
 
         // Coins and fuel cans near the car.
         for (const [, c] of chunks) {
@@ -567,6 +825,7 @@ export default function HillClimbScreen({ onBack }) {
             fuel: car.fuel / car.spec.fuelMax,
             speed: Math.round(Math.abs(car.vx) * 3.6),
             air: car.grounded ? 0 : car.airTime,
+            time: g.time,
           });
         }
       }
@@ -607,31 +866,46 @@ export default function HillClimbScreen({ onBack }) {
       });
 
       // Spin coins.
-      for (const [, c] of chunks) for (const m of c.coins) m.rotation.z = t * 3;
+      for (const [, c] of chunks) for (const m of c.coins) m.rotation.y = t * 3;
 
       // Camera: behind and above, leading the car in its direction of travel.
       const lead = Math.max(-2, Math.min(4, car.vx * 0.18));
-      const zoom = 21 + Math.min(8, Math.abs(car.vx) * 0.25);
-      const tx = car.x + 2.5 + lead, ty = car.y + 1.5;
-      const want = new THREE.Vector3(tx - 5, ty + 4.5, zoom);
-      if (!S.camPos) S.camPos = want.clone();
-      S.camPos.lerp(want, Math.min(1, dt * 4));
-      camera.position.copy(S.camPos);
-      camera.lookAt(S.camPos.x + 5, S.camPos.y - 4.5 + 0.5, 0);
+      // A 3/4 view from behind; closer in landscape so the truck reads
+      // large on the wide screen, further back upright (garage).
+      if (!wide && phaseRef.current === 'garage') {
+        // Start screen: a close 3D showcase of the truck, framed in the open
+        // space between the logo and the upgrade panel (above centre), with
+        // the camera slowly swinging around it.
+        const sway = Math.sin(t * 0.35);
+        camera.position.set(car.x - 1.2 + sway * 3, car.y + 2.2, 10.5 - Math.abs(sway) * 1.5);
+        camera.lookAt(car.x + 0.6, car.y - 1.6, 0);
+        S.camPos = null;
+      } else {
+        const zoom = CAM_D + Math.min(wide ? 5 : 8, Math.abs(car.vx) * 0.18);
+        const back = wide ? 5.5 : 8, up = wide ? 3 : 4.2;
+        const tx = car.x + 2.5 + lead, ty = car.y + (wide ? 0.8 : 1.2);
+        const want = new THREE.Vector3(tx - back, ty + up, zoom);
+        if (!S.camPos) S.camPos = want.clone();
+        S.camPos.lerp(want, Math.min(1, dt * 4));
+        camera.position.copy(S.camPos);
+        camera.lookAt(S.camPos.x + back, S.camPos.y - up + 0.6, 0);
+      }
 
-      // Background recycling.
-      const cx = camera.position.x;
-      for (const m of mountains) {
-        while (m.position.x < cx - 220) m.position.x += MOUNT_SPAN;
-        while (m.position.x > cx + 260) m.position.x -= MOUNT_SPAN;
-        m.position.y = camera.position.y * 0.85 - 18 + m.userData.h / 2 - 10;
+      // Snowfall drifts down and wraps around the camera.
+      const camX = camera.position.x, camY = camera.position.y;
+      for (let k = 0; k < SNOW_N; k++) {
+        const o = k * 3;
+        snowArr[o + 1] -= (1.6 + (k % 7) * 0.25) * dt;
+        snowArr[o] += (Math.sin(t * 0.8 + k) * 0.6 - 0.4) * dt;
+        if (snowArr[o + 1] < camY - 22) snowArr[o + 1] += 44;
+        else if (snowArr[o + 1] > camY + 22) snowArr[o + 1] -= 44;
+        if (snowArr[o] < camX - 45) snowArr[o] += 90;
+        else if (snowArr[o] > camX + 45) snowArr[o] -= 90;
       }
-      for (const c of clouds) {
-        c.position.x -= dt * 0.8;
-        while (c.position.x < cx - 130) c.position.x += CLOUD_SPAN;
-        while (c.position.x > cx + 130) c.position.x -= CLOUD_SPAN;
-        c.position.y = camera.position.y + c.userData.dy - 6;
-      }
+      snowGeo.attributes.position.needsUpdate = true;
+
+      // The panorama moves along with the boardwalk.
+      backdropTex.offset.x = (camX * SCROLL) % 1;   // kept small for precision
 
       ensureChunks(car.x);
       renderer.render(scene, camera);
@@ -643,6 +917,9 @@ export default function HillClimbScreen({ onBack }) {
       for (const [, c] of chunks) c.geos.forEach((geo) => geo.dispose());
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       Object.values(mats).forEach((m) => m && m.dispose && m.dispose());
+      snowMat.dispose();
+      backdropMat.dispose();
+      backdropTex.dispose();
       renderer.dispose?.();
     };
   }, [finishRun, resetWorld]);
@@ -652,12 +929,16 @@ export default function HillClimbScreen({ onBack }) {
     sceneRef.current?.dispose?.();
   }, []);
 
-  const fuelColor = hud.fuel < 0.25 ? '#FF3B30' : hud.fuel < 0.5 ? '#FFB800' : '#3BD16F';
+  // Until the phone has turned sideways, show only the background colour:
+  // the 3D view sizes itself once, when it is created.
+  // While the phone is still turning, show only the background colour.
+  if (landscape !== wantLandscape) return <View style={styles.root}><StatusBar hidden={wantLandscape} /></View>;
+
 
   return (
     <View style={styles.root}>
-      <StatusBar backgroundColor="transparent" barStyle="dark-content" translucent />
-      <GLView style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} />
+      <StatusBar hidden={landscape} backgroundColor="transparent" barStyle="dark-content" translucent />
+      <GLView key={landscape ? 'wide' : 'tall'} style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} />
 
       {phase === 'playing' && (
         <>
@@ -669,13 +950,17 @@ export default function HillClimbScreen({ onBack }) {
             onTouchEnd={(e) => updateTouches(e, true)}
             onTouchCancel={(e) => updateTouches(e, true)}
           />
-          <Pedal label="BRAKE" side="left" color="#FF5A4E" pressed={pedals.brake} />
-          <Pedal label="GAS" side="right" color="#3BD16F" pressed={pedals.gas} />
+          <Pedal label="BRAKE" side="left" pressed={pedals.brake} />
+          <Pedal label="GAS" side="right" pressed={pedals.gas} />
 
-          <View style={[styles.hudTop, { top: insets.top + 8 }]} pointerEvents="box-none">
+          <View style={[styles.hudTop, { top: insets.top + 8, left: 12 + insets.left, right: 12 + insets.right }]} pointerEvents="box-none">
             <BackButton size={40} onPress={() => { playTap(); finishRun('Run ended'); }} />
             <View style={styles.hudCenter} pointerEvents="none">
-              <Text style={styles.hudDist}>{hud.dist} m</Text>
+              <View style={styles.glassBar}>
+                <Text style={styles.hudTime}>⏱ {fmtTime(hud.time)}</Text>
+                <View style={styles.hudDivider} />
+                <Text style={styles.hudDist}>{hud.dist} m</Text>
+              </View>
               {best > 0 && <Text style={styles.hudBest}>BEST {best} m</Text>}
             </View>
             <View style={styles.hudCoins} pointerEvents="none">
@@ -684,11 +969,9 @@ export default function HillClimbScreen({ onBack }) {
             </View>
           </View>
 
-          <View style={[styles.fuelWrap, { top: insets.top + 62 }]} pointerEvents="none">
+          <View style={[styles.fuelWrap, { top: insets.top + 62, left: 16 + insets.left, right: 16 + insets.right }]} pointerEvents="none">
             <Text style={styles.fuelIcon}>⛽</Text>
-            <View style={styles.fuelBar}>
-              <View style={[styles.fuelFill, { width: `${Math.max(0, hud.fuel) * 100}%`, backgroundColor: fuelColor }]} />
-            </View>
+            <WoodBar frac={hud.fuel} low={hud.fuel < 0.25} />
             <Text style={styles.speed}>{hud.speed} km/h</Text>
           </View>
           {hud.fuel < 0.2 && (
@@ -701,75 +984,36 @@ export default function HillClimbScreen({ onBack }) {
       )}
 
       {phase === 'garage' && (
-        <View style={[styles.overlay, { paddingTop: insets.top + 8 }]}>
-          <View style={styles.garageTop}>
-            <BackButton size={42} onPress={() => { playTap(); onBack(); }} />
-            <View style={styles.bankPill}>
-              <Coin size={20} />
-              <Text style={styles.bankText}>{bank}</Text>
-            </View>
-          </View>
-          <View style={{ flex: 1 }} />
-          <View style={styles.sheet}>
-            <Text style={styles.title}>HILL CLIMB 4x4</Text>
-            <Text style={styles.subtitle}>{best > 0 ? `Best distance: ${best} m` : 'Drive as far as you can!'}</Text>
-            <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ paddingVertical: 6 }}>
-              {UPGRADES.map((u) => {
-                const lvl = upgrades[u.id] || 0;
-                const maxed = lvl >= MAX_UPGRADE;
-                const cost = upgradeCost(lvl);
-                const afford = bank >= cost;
-                return (
-                  <View key={u.id} style={styles.upRow}>
-                    <Text style={styles.upIcon}>{u.icon}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.upName}>{u.name}</Text>
-                      <View style={styles.pips}>
-                        {Array.from({ length: MAX_UPGRADE }, (_, k) => (
-                          <View key={k} style={[styles.pip, k < lvl && styles.pipOn]} />
-                        ))}
-                      </View>
-                    </View>
-                    <Pressable
-                      onPress={() => buyUpgrade(u.id)}
-                      disabled={maxed}
-                      style={[styles.buyBtn, (!afford || maxed) && styles.buyBtnOff]}
-                    >
-                      {maxed ? <Text style={styles.buyText}>MAX</Text> : (
-                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                          <Coin size={14} />
-                          <Text style={styles.buyText}>{cost}</Text>
-                        </View>
-                      )}
-                    </Pressable>
-                  </View>
-                );
-              })}
-            </ScrollView>
-            <Text style={styles.hint}>Hold right = GAS · Hold left = BRAKE / REVERSE{'\n'}In the air: gas tilts back, brake tilts forward</Text>
-            <BigButton label="START" onPress={() => { playTap(); startRun(); }} />
-          </View>
-        </View>
+        <HillClimbGarage
+          insets={insets}
+          bank={bank} best={best} upgrades={upgrades}
+          upgradeList={UPGRADES} maxUpgrade={MAX_UPGRADE} upgradeCost={upgradeCost}
+          profile={profile} sfxOn={sfxOn} onToggleSfx={toggleSfx}
+          onBuyUpgrade={buyUpgrade}
+          onStart={() => { playTap(); startRun(); }}
+          onExit={onBack}
+          onBuyPaint={buyPaint}
+          onSelectPaint={selectPaint}
+        />
       )}
 
       {phase === 'over' && result && (
-        <View style={[styles.overlay, styles.center]}>
-          <View style={styles.card}>
-            <Text style={styles.overTitle}>{result.reason}</Text>
-            {result.newBest && <Text style={styles.newBest}>★ NEW BEST ★</Text>}
-            <Text style={styles.overDist}>{result.dist} m</Text>
-            <View style={[styles.row, { marginBottom: 18, justifyContent: 'center' }]}>
-              <Coin size={22} />
-              <Text style={styles.overCoins}>+{result.coins}</Text>
-            </View>
-            <BigButton label="RETRY" onPress={() => { playTap(); startRun(); }} />
-            <View style={{ height: 12 }} />
-            <BigButton
-              label="GARAGE" small color="#F2A127" base="#B8741A"
-              onPress={() => { playTap(); resetWorld(); setPhaseBoth('garage'); }}
-            />
-          </View>
-        </View>
+        <HillClimbResult
+          title={result.reason.toUpperCase()}
+          subtitle={result.newBest ? 'NEW BEST!' : `BEST ${best} m`}
+          stars={result.newBest ? 3 : result.dist >= best * 0.6 ? 2 : result.dist >= best * 0.25 ? 1 : 0}
+          dist={result.dist}
+          coins={result.coins}
+          onRetry={() => { playTap(); startRun(); }}
+          onGarage={() => { playTap(); resetWorld(); setPhaseBoth('garage'); }}
+          onShare={() => {
+            playTap();
+            Share.share({
+              message: `I drove ${result.dist} m in Hill Climb 4x4! Can you beat it? https://play.google.com/store/apps/details?id=com.mansirupareliyasteam.BlockBlast`,
+            }).catch(() => {});
+          }}
+          onClose={() => { playTap(); onBack(); }}
+        />
       )}
     </View>
   );
@@ -778,65 +1022,61 @@ export default function HillClimbScreen({ onBack }) {
 const outline = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 3 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#8fd3ff' },
+  root: { flex: 1, backgroundColor: '#c5dcf3' },
   center: { alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center' },
 
-  pedal: { position: 'absolute', bottom: 26, width: 104, height: 138 },
-  pedalFace: {
-    flex: 1, borderRadius: 18, borderWidth: 4, backgroundColor: '#2f2f2f',
-    paddingVertical: 16, paddingHorizontal: 14, justifyContent: 'space-between',
-    shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 6,
+  pedal: { position: 'absolute', bottom: 12, width: 84, alignItems: 'center' },
+  pedalTilt: { width: 84, height: 100, zIndex: 2 },
+  pedalTiltOn: { transform: [{ perspective: 500 }, { rotateX: '22deg' }, { translateY: 8 }, { scale: 0.96 }] },
+  pedalShadow: { position: 'absolute', left: 3, right: -2, top: 5, bottom: -5, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.35)' },
+  pedalPlate: {
+    flex: 1, borderRadius: 13, borderWidth: 3, borderColor: '#4a4f55',
+    paddingTop: 11, paddingBottom: 7, alignItems: 'center', justifyContent: 'space-between', overflow: 'hidden',
   },
-  pedalRidge: { height: 6, borderRadius: 3, backgroundColor: '#4a4a4a' },
-  pedalLabel: { ...LEVEL_FONT, fontSize: 20, textAlign: 'center' },
+  pedalBevel: { position: 'absolute', left: 3, right: 3, top: 3, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.85)' },
+  pedalGrip: { gap: 5 },
+  pedalGripRow: { flexDirection: 'row', gap: 8 },
+  pedalSlot: {
+    width: 23, height: 14, borderRadius: 7, backgroundColor: '#2f3338',
+    borderTopWidth: 3, borderTopColor: '#16181b', borderBottomWidth: 1, borderBottomColor: '#eef0f2',
+  },
+  pedalSlotShine: { position: 'absolute', left: 6, right: 6, bottom: 2, height: 2, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.18)' },
+  pedalLabel: {
+    ...LEVEL_FONT, fontSize: 13, color: '#3a3f45', letterSpacing: 1,
+    textShadowColor: 'rgba(255,255,255,0.9)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 0,
+  },
+  pedalScrew: { position: 'absolute', width: 6, height: 6, borderRadius: 3, backgroundColor: '#7d838a', borderWidth: 1, borderColor: '#3f4448' },
+  pedalArm: { width: 18, height: 20, marginTop: -4, borderBottomLeftRadius: 4, borderBottomRightRadius: 4, borderWidth: 2, borderColor: '#3f4448', borderTopWidth: 0 },
 
   hudTop: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   hudCenter: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  hudDist: { ...LEVEL_FONT, fontSize: 34, color: '#fff', ...outline },
-  hudBest: { ...LEVEL_FONT, fontSize: 13, color: '#fff', ...outline },
-  hudCoins: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.35)', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5 },
+  glassBar: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(15,30,50,0.45)',
+    borderRadius: 18, paddingHorizontal: 16, paddingVertical: 6, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.55)',
+  },
+  hudTime: { ...LEVEL_FONT, fontSize: 18, color: '#fff' },
+  hudDivider: { width: 2, height: 20, backgroundColor: 'rgba(255,255,255,0.5)', marginHorizontal: 12 },
+  hudDist: { ...LEVEL_FONT, fontSize: 22, color: '#fff' },
+  hudBest: { ...LEVEL_FONT, fontSize: 13, color: '#fff', marginTop: 3, ...outline },
+  hudCoins: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(15,30,50,0.45)', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.55)' },
   hudCoinText: { ...LEVEL_FONT, fontSize: 18, color: '#fff' },
 
   fuelWrap: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center' },
   fuelIcon: { fontSize: 20, marginRight: 6 },
-  fuelBar: { flex: 1, height: 16, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.35)', borderWidth: 2, borderColor: '#fff', overflow: 'hidden' },
-  fuelFill: { height: '100%', borderRadius: 6 },
+  woodBar: { flex: 1, height: 30 },
+  woodBody: { position: 'absolute', left: 12, right: 12, top: 4, bottom: 4, borderTopWidth: 2, borderBottomWidth: 2, borderColor: '#3a1e0c' },
+  woodCap: { position: 'absolute', top: 0, width: 16, height: 30 },
+  woodTrack: {
+    position: 'absolute', left: 10, right: 10, top: 9, bottom: 9, borderRadius: 6,
+    backgroundColor: '#4a230b', borderWidth: 1.5, borderColor: '#2a1306', overflow: 'hidden',
+  },
+  woodFill: { height: '100%', borderRadius: 5, overflow: 'hidden' },
   speed: { ...LEVEL_FONT, fontSize: 16, color: '#fff', marginLeft: 10, minWidth: 74, textAlign: 'right', ...outline },
   lowFuel: { position: 'absolute', alignSelf: 'center', ...LEVEL_FONT, fontSize: 22, color: '#FF3B30', ...outline },
   airTime: { position: 'absolute', alignSelf: 'center', ...LEVEL_FONT, fontSize: 22, color: '#FFD23F', ...outline },
 
-  overlay: { ...StyleSheet.absoluteFillObject },
-  garageTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
-  bankPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 6 },
-  bankText: { ...LEVEL_FONT, fontSize: 20, color: '#fff' },
-  sheet: {
-    backgroundColor: 'rgba(255,250,240,0.96)', borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingHorizontal: 20, paddingTop: 18, paddingBottom: 22, borderTopWidth: 4, borderColor: '#F2662B',
-  },
-  title: { ...LEVEL_FONT, fontSize: 34, color: '#E8402A', textAlign: 'center' },
-  subtitle: { fontSize: 14, fontWeight: '700', color: '#7a5a3a', textAlign: 'center', marginBottom: 6 },
-  upRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 14, padding: 10, marginBottom: 8, borderWidth: 2, borderColor: '#f0dcc0' },
-  upIcon: { fontSize: 26, marginRight: 10 },
-  upName: { fontSize: 16, fontWeight: '900', color: '#4a3020' },
-  pips: { flexDirection: 'row', marginTop: 4 },
-  pip: { width: 22, height: 8, borderRadius: 4, backgroundColor: '#e6d6c0', marginRight: 4 },
-  pipOn: { backgroundColor: '#F2662B' },
-  buyBtn: { backgroundColor: '#3BB54A', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, minWidth: 82, alignItems: 'center' },
-  buyBtnOff: { backgroundColor: '#b9b2a6' },
-  buyText: { ...LEVEL_FONT, fontSize: 16, color: '#fff' },
-  hint: { fontSize: 12, fontWeight: '700', color: '#8a7058', textAlign: 'center', marginVertical: 10 },
+  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
 
-  bigBtn: { borderRadius: 18, paddingVertical: 14, alignItems: 'center' },
-  bigBtnSmall: { paddingVertical: 10 },
-  bigBtnText: { ...LEVEL_FONT, fontSize: 26, color: '#fff', ...outline },
 
-  card: {
-    width: '82%', backgroundColor: 'rgba(255,250,240,0.97)', borderRadius: 26, padding: 22,
-    alignItems: 'stretch', borderWidth: 4, borderColor: '#F2662B',
-  },
-  overTitle: { ...LEVEL_FONT, fontSize: 30, color: '#E8402A', textAlign: 'center' },
-  newBest: { ...LEVEL_FONT, fontSize: 18, color: '#F2A127', textAlign: 'center', marginTop: 4 },
-  overDist: { ...LEVEL_FONT, fontSize: 52, color: '#4a3020', textAlign: 'center', marginVertical: 6 },
-  overCoins: { ...LEVEL_FONT, fontSize: 26, color: '#4a3020' },
 });
