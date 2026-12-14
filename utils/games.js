@@ -1,6 +1,30 @@
 // Every game shown on the hub. Shared by Home (the grid) and Settings
 // (the Favorites list).
 export const GAMES = [
+  // Newest game first.
+  {
+    id: 'knitunwind',
+    name: 'Thread Matcher',
+    category: 'PUZZLE',
+    accent: '#2E9BEA',
+    gradientColors: ['#6CC8FF', '#2E9BEA', '#F7C61A'],
+    emoji: '🧶',
+    image: require('../assets/threadmatcher_card.png'),
+    cardImage: require('../assets/threadmatcher_card.png'), // full card art, 600x734
+    cardAspect: 600 / 734,
+  },
+  {
+    id: 'hillclimb',
+    name: 'Hill Climb 4x4',
+    category: 'RACING',
+    accent: '#F2662B',
+    gradientColors: ['#FFB25C', '#F2662B', '#B8361A'],
+    emoji: '🚙',
+    logoLabel: 'HILL CLIMB 4x4',
+    image: require('../assets/hillclimb_card.png'),
+    cardImage: require('../assets/hillclimb_card.png'), // full card art, 600x734
+    cardAspect: 600 / 734,
+  },
   {
     id: 'memorymatch',
     name: 'Matchmaker',
@@ -60,16 +84,7 @@ export const GAMES = [
     gradientColors: ['#2CC9BF', '#139AA0', '#0B6A78'],
     emoji: '🔴',
     image: require('../assets/colorconnect_card.png'),
-    cardImage: require('../assets/colorconnect_card.png'), // full card art, 600x714
-    cardAspect: 600 / 714,
-  },
-  {
-    id: 'hillclimb',
-    name: 'Hill Climb 4x4',
-    category: 'RACING',
-    accent: '#F2662B',
-    gradientColors: ['#FFB25C', '#F2662B', '#B8361A'],
-    emoji: '🚙',
-    logoLabel: 'HILL CLIMB 4x4',
+    cardImage: require('../assets/colorconnect_card.png'), // full card art, 600x734
+    cardAspect: 600 / 734,
   },
 ];

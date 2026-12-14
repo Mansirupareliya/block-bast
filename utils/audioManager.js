@@ -212,3 +212,38 @@ export const playTicTacToeWin = () => {
   hapticSuccess();
   playSoundSafely(require('../assets/tictactoe_win.wav'), { volume: 1 });
 };
+
+// ── Thread Matcher's own sounds (assets/threadmatcher_*.wav, made by
+// scripts/generateThreadSounds.mjs) ──────────────────────────────────────
+
+// Tap a nut: the thread zips off it.
+export const playThreadPull = () => {
+  hapticTap();
+  playSoundSafely(require('../assets/threadmatcher_pull.wav'), { volume: 0.5 });
+};
+
+// A thread winds onto a spool pipe. `n` = how many threads the spool now
+// holds (1..3): each plays the next note up the scale (C, D, E), so a spool
+// filling up makes a little calm melody.
+export const playThreadWind = (n = 1) => {
+  hapticPlace();
+  playSoundSafely(require('../assets/threadmatcher_wind.wav'), { volume: 0.55, rate: [1, 9 / 8, 5 / 4][Math.max(0, Math.min(2, n - 1))] });
+};
+
+// A thread rests on the holding rod; a step lower when the rod is nearly full.
+export const playThreadRod = (nearlyFull = false) => {
+  hapticPlace();
+  playSoundSafely(require('../assets/threadmatcher_rod.wav'), { volume: 0.55, rate: nearlyFull ? 8 / 9 : 1 });
+};
+
+// A full spool knits its part into the picture.
+export const playThreadKnit = () => {
+  hapticSuccess();
+  playSoundSafely(require('../assets/threadmatcher_knit.wav'), { volume: 0.5 });
+};
+
+// Thread Matcher level complete.
+export const playThreadWin = () => {
+  hapticSuccess();
+  playSoundSafely(require('../assets/threadmatcher_win.wav'), { volume: 0.7 });
+};

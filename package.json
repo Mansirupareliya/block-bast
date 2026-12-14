@@ -19,6 +19,7 @@
     "expo-store-review": "~57.0.3",
     "expo-three": "^7.0.1",
     "firebase": "^12.19.0",
+    "matter-js": "^0.20.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.3",

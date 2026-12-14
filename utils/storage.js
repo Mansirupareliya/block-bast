@@ -28,6 +28,8 @@ export const STORAGE_KEYS = {
   HILLCLIMB_UPGRADES: '@hillclimb:upgrades',
   // { xp, daily: { lastDay, streak }, paint, owned: [paintIds], stats: { runs, totalDist, totalCoins } }
   HILLCLIMB_PROFILE: '@hillclimb:profile',
+  KNITUNWIND_MAX_UNLOCKED: '@knitunwind:maxUnlockedLevel',
+  KNITUNWIND_DONE: '@knitunwind:completedLevels', // [level ids]
   FAVORITES: '@hub:favorites',
   DAILY_STREAK: '@hub:dailyStreak',
   MUSIC_ENABLED: '@hub:musicEnabled',

@@ -10,6 +10,7 @@ import BoxPusherScreen   from './screens/BoxPusherScreen';
 import LightPathScreen   from './screens/LightPathScreen';
 import ColorConnectScreen from './screens/ColorConnectScreen';
 import HillClimbScreen   from './screens/HillClimbScreen';
+import KnitUnwindScreen  from './screens/KnitUnwindScreen';
 import SettingsScreen    from './screens/SettingsScreen';
 import AdBanner          from './components/AdBanner';
 import { preloadInterstitial } from './utils/interstitialAd';
@@ -81,6 +82,7 @@ export default function App() {
         {screen === 'lightpath'   && <LightPathScreen    onBack={() => setScreen('home')} />}
         {screen === 'colorconnect' && <ColorConnectScreen onBack={goHome} />}
         {screen === 'hillclimb'   && <HillClimbScreen    onBack={() => { setHideBanner(false); goHome(); }} onPlayingChange={setHideBanner} />}
+        {screen === 'knitunwind'  && <KnitUnwindScreen   onBack={goHome} />}
         {screen === 'settings'    && <SettingsScreen     onBack={() => setScreen('home')} onSelect={setScreen} likes={likes} onToggleLike={toggleLike} />}
       </View>
       {GAMES_WITH_BANNER.includes(screen) && !hideBanner && <AdBanner />}
