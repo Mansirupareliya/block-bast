@@ -11,4 +11,9 @@
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 
+# expo-gl: native code looks up GLContext.flush() (and other members) by name
+# over JNI. R8 renamed it, so opening a GLView (Hill Climb) killed the app in
+# release builds.
+-keep class expo.modules.gl.** { *; }
+
 # Add any project specific keep options here:
