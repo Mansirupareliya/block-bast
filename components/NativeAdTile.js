@@ -20,7 +20,7 @@ export default function NativeAdTile({ width, height }) {
       .then((a) => {
         if (alive) { loaded = a; setAd(a); } else a.destroy();
       })
-      .catch((e) => console.warn('[NativeAdTile] failed to load:', e));
+      .catch((e) => console.warn('[NativeAdTile] failed to load:', e?.code, e?.message));
     return () => { alive = false; loaded?.destroy(); };
   }, []);
 

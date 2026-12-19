@@ -50,7 +50,9 @@ react {
     //
     //   A list of extra flags to pass to the 'bundle' commands.
     //   See https://github.com/react-native-community/cli/blob/main/docs/commands.md#bundle
-    // extraPackagerArgs = []
+    // --reset-cache: EXPO_PUBLIC_* values (.env) are inlined into Metro's
+    // transform cache, so a cached release bundle could keep stale ad settings.
+    extraPackagerArgs = ["--reset-cache"]
 
     /* Hermes Commands */
     //   The hermes compiler command to run. By default it is 'hermesc'
@@ -61,6 +63,13 @@ react {
 
     /* Autolinking */
     autolinkLibrariesWithApp()
+}
+
+// Rebuild the JS bundle whenever .env changes (Gradle doesn't track it by
+// default, so a .env edit alone left createBundle*JsAndAssets UP-TO-DATE).
+tasks.matching { it.name.startsWith("createBundle") && it.name.endsWith("JsAndAssets") }.configureEach {
+    def envFile = rootProject.file("../.env")
+    if (envFile.exists()) inputs.file(envFile)
 }
 
 /**

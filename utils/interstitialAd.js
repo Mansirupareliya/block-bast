@@ -59,7 +59,7 @@ export function preloadInterstitial() {
   interstitial.addAdEventListener(AdEventType.ERROR, (error) => {
     isLoaded = false;
     isLoading = false;
-    console.warn('[interstitialAd] failed to load:', error);
+    console.warn('[interstitialAd] failed to load:', error?.code, error?.message);
     scheduleRetry();
   });
 
